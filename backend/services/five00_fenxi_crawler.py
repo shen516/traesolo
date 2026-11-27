@@ -1,7 +1,11 @@
 """500.com 单场技术统计（射门/射正）第二数据源。
 
-优先解析 odds.500.com/fenxi/shuju-{fixture_id}.shtml；
-失败时尝试 live.m.500.com 分析页文本。
+优先解析 odds.500.com/fenxi/stat-{fixture_id}.shtml 技术统计页。
+2026-11 实测：shuju-*.shtml 已改版为纯赔率分析页（射门数据不经服务端渲染，
+此前抓该页导致第二源从未产出数据）；stat 页服务端直出 11 项指标：
+进攻/危险进攻/射门/射正/任意球/角球/越位/犯规/黄牌/红牌/控球率，
+历史深度覆盖库内全部数据区间（2024-07 起）。
+stat 页无数据时回退旧 shuju 页与移动端分析页文本。
 写入目标为 match_team_stats，不造假球员行。
 """
 
@@ -45,6 +49,13 @@ class Five00FenxiCrawler:
         fid = str(fixture_id or "").strip()
         if not fid or not home_team_id or not away_team_id:
             return []
+
+        # 优先：stat 技术统计页（结构化 11 项指标）
+        rows = self._rows_from_stat_page(fid, home_team_id, away_team_id)
+        if rows:
+            return rows
+
+        # 回退：旧 shuju 页 / 移动端分析页文本
         home_shots = away_shots = home_sot = away_sot = None
         home_poss = away_poss = home_corners = away_corners = None
 
@@ -99,6 +110,87 @@ class Five00FenxiCrawler:
                 "source": "500_fenxi",
             },
         ]
+
+    def _rows_from_stat_page(
+        self, fixture_id: str, home_team_id: str, away_team_id: str
+    ) -> List[Dict]:
+        """从 stat 技术统计页构造球队统计行（含射门/射正/控球/角球）。"""
+        try:
+            metrics = self._fetch_fenxi_stat(fixture_id)
+        except Exception as e:
+            logger.debug("500 fenxi stat fetch %s failed: %s", fixture_id, e)
+            return []
+        if not metrics:
+            return []
+        shoot = metrics.get("shoot") or {}
+        home_shots, away_shots = shoot.get("home"), shoot.get("away")
+        if home_shots is None and away_shots is None:
+            return []
+        shootz = metrics.get("shootz") or {}
+        control = metrics.get("control") or {}
+        corner = metrics.get("corner") or {}
+
+        def _int(v):
+            return int(v) if v is not None else None
+
+        def _poss(v):
+            return round(float(v), 1) if v is not None else None
+
+        return [
+            {
+                "team_id": home_team_id,
+                "is_home": True,
+                "shots": _int(home_shots) or 0,
+                "shots_on_target": _int(shootz.get("home")) or 0,
+                "possession": _poss(control.get("home")),
+                "corners": _int(corner.get("home")),
+                "source": "500_fenxi",
+            },
+            {
+                "team_id": away_team_id,
+                "is_home": False,
+                "shots": _int(away_shots) or 0,
+                "shots_on_target": _int(shootz.get("away")) or 0,
+                "possession": _poss(control.get("away")),
+                "corners": _int(corner.get("away")),
+                "source": "500_fenxi",
+            },
+        ]
+
+    def _fetch_fenxi_stat(self, fixture_id: str) -> Optional[Dict[str, Dict]]:
+        """抓 stat 技术统计页，返回 {data_stat: {"home": x, "away": y, "label": ...}}。"""
+        url = f"https://odds.500.com/fenxi/stat-{fixture_id}.shtml"
+        r = self.session.get(url, timeout=20)
+        if r.status_code != 200:
+            return None
+        try:
+            text = r.content.decode("gbk", errors="replace")
+        except Exception:
+            text = r.text
+        if "stat-rebuild-stats-row" not in text:
+            return None
+        soup = BeautifulSoup(text, "html.parser")
+        metrics: Dict[str, Dict] = {}
+        for row in soup.select("div.stat-rebuild-stats-row"):
+            key = (row.get("data-stat") or "").strip()
+            if not key:
+                continue
+            home_el = row.select_one(".stat-rebuild-stats-value-home")
+            away_els = row.select(".stat-rebuild-stats-value")
+            label_el = row.select_one(".stat-rebuild-stats-label")
+            if home_el is None or not away_els:
+                continue
+            metrics[key] = {
+                "home": self._parse_stat_value(home_el.get_text(strip=True)),
+                "away": self._parse_stat_value(away_els[-1].get_text(strip=True)),
+                "label": label_el.get_text(strip=True) if label_el else key,
+            }
+        return metrics or None
+
+    @staticmethod
+    def _parse_stat_value(raw: str) -> Optional[float]:
+        m = re.search(r"(\d+(?:\.\d+)?)", raw or "")
+        return float(m.group(1)) if m else None
 
     def _fetch_fenxi_shuju(self, fixture_id: str) -> Optional[str]:
         url = f"https://odds.500.com/fenxi/shuju-{fixture_id}.shtml"

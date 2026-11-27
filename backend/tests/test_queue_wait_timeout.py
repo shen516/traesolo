@@ -116,7 +116,7 @@ def test_queued_lock_expires_after_wait_timeout(monkeypatch):
 
 def test_busy_skip_logs_warning_for_stale_queued(monkeypatch):
     """busy 且 phase=queued 时应打 WARNING；phase=running 仍是 INFO。"""
-    from services.scheduler_service import scheduler
+    from services.scheduler import scheduler
 
     task_id = "zz_busy_log"
     scheduler.register_task(task_id, lambda: None, 60, name="busy-log")
@@ -129,8 +129,10 @@ def test_busy_skip_logs_warning_for_stale_queued(monkeypatch):
             "phase": "queued", "in_progress": True, "message": "已入队",
         })
         warnings = []
+        import services.scheduler as sched_mod
         monkeypatch.setattr(
-            "services.scheduler_service.logger.warning",
+            sched_mod.logger,
+            "warning",
             lambda msg, *a, **k: warnings.append(msg),
         )
         scheduler._log_busy_skip(task_id)
@@ -149,7 +151,7 @@ def test_busy_skip_logs_warning_for_stale_queued(monkeypatch):
 
 
 def test_get_all_tasks_exposes_phase(monkeypatch):
-    from services.scheduler_service import scheduler
+    from services.scheduler import scheduler
 
     task_id = "zz_phase_expose"
     scheduler.register_task(task_id, lambda: None, 60, name="phase")

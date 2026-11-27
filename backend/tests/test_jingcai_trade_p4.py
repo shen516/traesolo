@@ -196,9 +196,15 @@ def test_export_latest_date(db_session):
 # ===== 汇总 =====
 
 def test_summarize_matches(db_session):
+    # 锚定明天日期 + 未来时间，避免跨午夜时 HH:MM 回绕导致在售场次被误判完赛
+    tomorrow = date.today() + timedelta(days=1)
+    future = (datetime.now() + timedelta(hours=3)).strftime("%H:%M")
     svc.upsert_crawl_result(db_session, [
-        _row(process_id="1001", result="3", home_goals=2, away_goals=1, is_end=True),
-        _row(process_id="1002", match_num="周六002", home_name="阿森纳", away_name="切尔西",
+        _row(process_id="1001", process_date=tomorrow.strftime("%Y-%m-%d"), match_date=tomorrow,
+             result="3", home_goals=2, away_goals=1, is_end=True),
+        _row(process_id="1002", process_date=tomorrow.strftime("%Y-%m-%d"), match_date=tomorrow,
+             match_num="周六002", home_name="阿森纳", away_name="切尔西",
+             match_time=future, buy_end_time=future,
              result=None, is_end=False),
     ])
     out = svc.summarize_matches(db_session)

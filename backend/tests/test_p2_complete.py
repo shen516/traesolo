@@ -37,6 +37,8 @@ def test_five00_fenxi_parses_table_and_text():
     </table>
     """
     crawler = Five00FenxiCrawler()
+    # stat 端点置空：本测试专测 shuju 页兜底解析（stat 优先链路见 test_p2_second_stats_source）
+    crawler._fetch_fenxi_stat = lambda _fid: None
     crawler._fetch_fenxi_shuju = lambda _fid: html
     crawler._fetch_mobile_analysis = lambda _fid: None
     rows = crawler.crawl_team_shots("123", "HOM", "AWY")
@@ -111,7 +113,7 @@ def test_update_match_score_status(monkeypatch):
 
 
 def test_live500_registered_and_not_retired():
-    from services.scheduled_tasks import RETIRED_TASK_IDS, get_task_definitions
+    from services.task_registry import RETIRED_TASK_IDS, get_task_definitions
     from services.crawler_service import crawler_service
 
     ids = [t[0] for t in get_task_definitions(crawler_service)]
@@ -120,8 +122,8 @@ def test_live500_registered_and_not_retired():
 
 
 def test_player_crawl_retired_cannot_schedule():
-    from services.scheduled_tasks import RETIRED_TASK_IDS, get_task_definitions
-    from services.scheduler_service import SchedulerService
+    from services.task_registry import RETIRED_TASK_IDS, get_task_definitions
+    from services.scheduler import SchedulerService
     from services.crawler_service import crawler_service
 
     assert "player_crawl" in RETIRED_TASK_IDS
@@ -136,7 +138,7 @@ def test_player_crawl_retired_cannot_schedule():
 
 
 def test_priority_train_description_mentions_dedupe():
-    from services.scheduled_tasks import get_task_definitions
+    from services.task_registry import get_task_definitions
     from services.crawler_service import crawler_service
 
     defs = {t[0]: t for t in get_task_definitions(crawler_service)}

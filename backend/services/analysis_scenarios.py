@@ -167,35 +167,42 @@ def blend_outcome(
     elo: Dict[str, Any],
     xg: Dict[str, Any],
     mc: Dict[str, Any],
+    market: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, float]:
-    """按权重混合胜平负并归一。"""
+    """按权重混合胜平负并归一；market 缺失时其权重按四路重归一。"""
     w = weights or {}
     we = float(w.get("elo", 0) or 0)
     wp = float(w.get("poisson", 0) or 0)
     wx = float(w.get("xg", 0) or 0)
     wm = float(w.get("monte_carlo", 0) or 0)
-    total_w = we + wp + wx + wm
+    wmk = float(w.get("market", 0) or 0)
+    if market is None:
+        wmk = 0.0
+    total_w = we + wp + wx + wm + wmk
     if total_w <= 0:
-        we, wp, wx, wm, total_w = 0.0, 1.0, 0.0, 0.0, 1.0
-    we, wp, wx, wm = we / total_w, wp / total_w, wx / total_w, wm / total_w
+        we, wp, wx, wm, wmk, total_w = 0.0, 1.0, 0.0, 0.0, 0.0, 1.0
+    we, wp, wx, wm, wmk = we / total_w, wp / total_w, wx / total_w, wm / total_w, wmk / total_w
 
     h = (
         wp * float(poisson.get("home_win_prob") or 0)
         + we * float(elo.get("home_win_prob") or 0)
         + wx * float(xg.get("home_win_prob") or 0)
         + wm * float(mc.get("home_win_prob") or 0)
+        + wmk * float((market or {}).get("home") or 0)
     )
     a = (
         wp * float(poisson.get("away_win_prob") or 0)
         + we * float(elo.get("away_win_prob") or 0)
         + wx * float(xg.get("away_win_prob") or 0)
         + wm * float(mc.get("away_win_prob") or 0)
+        + wmk * float((market or {}).get("away") or 0)
     )
     d = (
         wp * float(poisson.get("draw_prob") or 0)
         + we * float(elo.get("draw_prob") or 0)
         + wx * float(xg.get("draw_prob") or 0)
         + wm * float(mc.get("draw_prob") or 0)
+        + wmk * float((market or {}).get("draw") or 0)
     )
     if d <= 0:
         d = max(0.01, 1.0 - h - a)
@@ -223,6 +230,7 @@ def build_scenarios_payload(
     xg_main_score: Optional[str] = None,
     mc_top_scores: Optional[List] = None,
     espn_pipeline: Optional[bool] = None,
+    market: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """构造写入 meta_json 的 scenarios 块。"""
     espn = has_espn_pipeline(league_id) if espn_pipeline is None else bool(espn_pipeline)
@@ -263,7 +271,7 @@ def build_scenarios_payload(
         SCENARIO_ENSEMBLE: pack(
             SCENARIO_ENSEMBLE,
             ensemble_weights,
-            blend_outcome(ensemble_weights, poisson, elo, xg, mc),
+            blend_outcome(ensemble_weights, poisson, elo, xg, mc, market=market),
             main_score=poisson_main_score,
             score_source="poisson",
         ),

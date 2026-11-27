@@ -356,6 +356,7 @@ class TrainingService:
         ev = ensemble.get("evaluation") or {}
         if ev:
             snapshot["validation_brier"] = ev.get("global_brier")
+            snapshot["validation_rps"] = ev.get("global_rps")
             snapshot["validation_log_loss"] = ev.get("global_log_loss")
             snapshot["validation_ece"] = ev.get("global_ece")
             snapshot["eval_primary_metric"] = ev.get("primary_metric")

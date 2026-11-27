@@ -272,7 +272,7 @@ class RealMatchCrawler:
 
         # days_ahead=0 合法（仅今日 + 历史），不能用 `or 7`
         days_a = max(0, min(int(7 if days_ahead is None else days_ahead), 14))
-        days_b = max(0, min(int(0 if days_back is None else days_back), 90))
+        days_b = max(0, min(int(0 if days_back is None else days_back), 1000))
         # 先拉无 date 的默认页（与站内「胜平负/让球」一致），再按日补齐
         buckets: List[Dict] = []
         buckets.extend(self._crawl_jczq_trade_url(self.trade_url))
@@ -347,22 +347,26 @@ class RealMatchCrawler:
             logger.info("Merged SPF/NSPF odds into %s/%s BF matches", merged, len(bf_matches or []))
         return bf_matches
 
-    def _crawl_jczq_bf(self, days_ahead: int = 7, days_back: int = 0) -> List[Dict]:
+    def _crawl_jczq_bf(
+        self, days_ahead: int = 7, days_back: int = 0, html_cache: Optional[Dict[str, str]] = None
+    ) -> List[Dict]:
         """爬取 trade.500.com/jczq 比分页（playid=271）投注区 SP。
 
         days_ahead：向前（未来）采集天数；days_back：向后（历史）回补天数。
         历史回补用于「竞彩分析」历史比分列表的数据补齐。
         同窗口另拉胜平负/让球页并按 fixture_id 合并，供列表展示胜平负 SP。
+        html_cache：可选的 url -> 解码 HTML 缓存（来自 JingcaiTradeCrawler.page_html），
+        双写场景下复用已抓取的 271 页，避免重复请求。
         """
         from services.match_dedup import dedup_crawled_matches
 
         # 注意：days_ahead=0 合法（仅历史回补），不能用 `or 7`
         days_a = max(0, min(int(7 if days_ahead is None else days_ahead), 14))
-        days_b = max(0, min(int(0 if days_back is None else days_back), 90))
+        days_b = max(0, min(int(0 if days_back is None else days_back), 1000))
         base = f"{self.trade_url}?playid=271&g=2"
         buckets: List[Dict] = []
         # 无 date 的默认页（与站内「比分」一致）
-        buckets.extend(self._crawl_jczq_trade_url(base, extract_bf=True))
+        buckets.extend(self._crawl_jczq_trade_url(base, extract_bf=True, html_cache=html_cache))
         # 向前（未来）日期
         for d in [date.today() + timedelta(days=i) for i in range(0, days_a + 1)]:
             buckets.extend(
@@ -370,6 +374,7 @@ class RealMatchCrawler:
                     f"{base}&date={d.strftime('%Y-%m-%d')}",
                     d.strftime('%Y-%m-%d'),
                     extract_bf=True,
+                    html_cache=html_cache,
                 )
             )
         # 向后（历史）日期：补齐「竞彩分析」历史比分列表
@@ -379,6 +384,7 @@ class RealMatchCrawler:
                     f"{base}&date={d.strftime('%Y-%m-%d')}",
                     d.strftime('%Y-%m-%d'),
                     extract_bf=True,
+                    html_cache=html_cache,
                 )
             )
         combined = dedup_crawled_matches(buckets)
@@ -396,25 +402,30 @@ class RealMatchCrawler:
         )
         return combined
 
-    def _crawl_jczq_hh(self, days_ahead: int = 7, days_back: int = 0) -> List[Dict]:
+    def _crawl_jczq_hh(
+        self, days_ahead: int = 7, days_back: int = 0, html_cache: Optional[Dict[str, str]] = None
+    ) -> List[Dict]:
         """爬取 trade.500.com/jczq 半全场页（playid=272）9 项真实 SP。
 
         半场三选一（hspf）无官方独立产品，由 9 项半全场真实 SP 边际推导，
         来源标记 500_trade_hh（hspf 标注 hh_derived，非官方直采）。
+        html_cache：可选的 url -> 解码 HTML 缓存（来自 JingcaiTradeCrawler.page_html），
+        双写场景下复用已抓取的 272 页，避免重复请求。
         """
         from services.match_dedup import dedup_crawled_matches
 
         days_a = max(0, min(int(7 if days_ahead is None else days_ahead), 14))
-        days_b = max(0, min(int(0 if days_back is None else days_back), 90))
+        days_b = max(0, min(int(0 if days_back is None else days_back), 1000))
         base = f"{self.trade_url}?playid=272&g=2"
         buckets: List[Dict] = []
-        buckets.extend(self._crawl_jczq_trade_url(base, extract_hh=True))
+        buckets.extend(self._crawl_jczq_trade_url(base, extract_hh=True, html_cache=html_cache))
         for d in [date.today() + timedelta(days=i) for i in range(0, days_a + 1)]:
             buckets.extend(
                 self._crawl_jczq_trade_url(
                     f"{base}&date={d.strftime('%Y-%m-%d')}",
                     d.strftime('%Y-%m-%d'),
                     extract_hh=True,
+                    html_cache=html_cache,
                 )
             )
         for d in [date.today() - timedelta(days=i) for i in range(1, days_b + 1)]:
@@ -423,6 +434,7 @@ class RealMatchCrawler:
                     f"{base}&date={d.strftime('%Y-%m-%d')}",
                     d.strftime('%Y-%m-%d'),
                     extract_hh=True,
+                    html_cache=html_cache,
                 )
             )
         combined = dedup_crawled_matches(buckets)
@@ -437,14 +449,18 @@ class RealMatchCrawler:
     def _crawl_jczq_trade_url(
         self, url: str, date_str: str = None,
         extract_bf: bool = False, extract_hh: bool = False,
+        html_cache: Optional[Dict[str, str]] = None,
     ) -> List[Dict]:
         matches = []
         try:
-            r = self.session.get(url, timeout=30)
-            try:
-                text = r.content.decode('gbk', errors='replace')
-            except Exception:
-                text = r.content.decode('utf-8', errors='replace')
+            # 双写复用：命中 html_cache 时不再发请求（页面由 JingcaiTradeCrawler 已抓取）
+            text = (html_cache or {}).get(url)
+            if text is None:
+                r = self.session.get(url, timeout=30)
+                try:
+                    text = r.content.decode('gbk', errors='replace')
+                except Exception:
+                    text = r.content.decode('utf-8', errors='replace')
             soup = BeautifulSoup(text, 'html.parser')
             for tr in soup.select('table.bet-tb tr.bet-tb-tr'):
                 item = self._parse_trade_match_row(

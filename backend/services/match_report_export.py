@@ -1,4 +1,4 @@
-"""赛事分析报告导出（TXT/Excel）。仅学习研究用途，不构成投注建议。"""
+"""赛事分析报告导出（TXT/Excel/PDF）。仅学习研究用途，不构成投注建议。"""
 
 from __future__ import annotations
 
@@ -127,6 +127,75 @@ def render_xlsx(payload: Dict[str, Any]) -> bytes:
     ws.column_dimensions["B"].width = 56
     buf = io.BytesIO()
     wb.save(buf)
+    return buf.getvalue()
+
+
+def render_pdf(payload: Dict[str, Any]) -> bytes:
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    from reportlab.platypus import (
+        Paragraph,
+        SimpleDocTemplate,
+        Spacer,
+        Table,
+        TableStyle,
+    )
+
+    pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+    title_style = ParagraphStyle(
+        "Title", fontName="STSong-Light", fontSize=16, leading=22, spaceAfter=4
+    )
+    body_style = ParagraphStyle("Body", fontName="STSong-Light", fontSize=10, leading=15)
+    head_style = ParagraphStyle(
+        "Head", fontName="STSong-Light", fontSize=12, leading=18, spaceBefore=8
+    )
+
+    def _s(v) -> str:
+        return str(v) if v is not None and str(v) != "" else "-"
+
+    rows = [
+        ("主队", _s(payload.get("home_team"))),
+        ("客队", _s(payload.get("away_team"))),
+        ("联赛", _s(payload.get("league_id"))),
+        ("日期", _s(payload.get("match_date"))),
+        ("时间", _s(payload.get("match_time"))),
+        ("状态", _s(payload.get("status"))),
+        ("比分", _s(payload.get("score"))),
+        ("主胜概率", _pct(payload.get("home_win_prob"))),
+        ("平局概率", _pct(payload.get("draw_prob"))),
+        ("客胜概率", _pct(payload.get("away_win_prob"))),
+        ("λ 主/客", f"{payload.get('lambda_home')} / {payload.get('lambda_away')}"),
+        ("主线比分", _s(payload.get("main_score"))),
+        ("总进球", _s(payload.get("total_goals"))),
+        ("倾向", _s(payload.get("tendency"))),
+        ("模型版本", _s(payload.get("model_version"))),
+    ]
+    table = Table(
+        [[Paragraph("字段", body_style), Paragraph("值", body_style)]]
+        + [[Paragraph(k, body_style), Paragraph(v, body_style)] for k, v in rows],
+        colWidths=[40 * mm, 110 * mm],
+    )
+    table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.4, "#cccccc")]))
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4, title="足球赛事量化分析报告", topMargin=18 * mm
+    )
+    doc.build(
+        [
+            Paragraph("足球赛事量化分析报告", title_style),
+            Paragraph(f"赛事ID: {payload.get('match_id')}", body_style),
+            Spacer(1, 6),
+            table,
+            Paragraph("简要分析", head_style),
+            Paragraph(_s(payload.get("analysis")), body_style),
+            Paragraph(f"生成时间: {payload.get('generated_at')}", head_style),
+            Paragraph(payload.get("disclaimer") or "", body_style),
+        ]
+    )
     return buf.getvalue()
 
 

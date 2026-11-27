@@ -98,6 +98,9 @@ class JingcaiTradeCrawler:
 
     def __init__(self) -> None:
         self.session = requests.Session()
+        # 双写复用：缓存已抓取页面的解码 HTML（url -> text），供 real_crawler 的
+        # bf/hh 落库路径复用同一批 271/272 页面，避免重复抓取。
+        self.page_html: Dict[str, str] = {}
         self.session.headers.update({
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -138,12 +141,21 @@ class JingcaiTradeCrawler:
         try:
             r = self.session.get(url, timeout=30)
             r.raise_for_status()
+            text = None
             for enc in ("gbk", "utf-8"):
                 try:
-                    return r.content.decode(enc, errors="replace")
+                    text = r.content.decode(enc, errors="replace")
+                    break
                 except Exception:
                     continue
-            return r.text
+            if text is None:
+                text = r.text
+            # 双写复用：命中缓存优先返回，成功抓取则写入缓存
+            cached = self.page_html.get(url)
+            if cached:
+                return cached
+            self.page_html[url] = text
+            return text
         except Exception as e:  # noqa: BLE001
             logger.warning("Jingcai trade fetch failed (%s): %s", url, e)
             return None

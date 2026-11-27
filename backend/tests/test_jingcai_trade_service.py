@@ -230,9 +230,13 @@ def test_calculate_times(db_session):
 # ===== P3：销售时序派生 =====
 
 def test_derive_sale_status_open(db_session):
-    # 封盘/开赛都在未来 → open
+    # 封盘/开赛都在未来 → open（锚定明天日期，避免跨午夜时 HH:MM 回绕）
+    tomorrow = date.today() + timedelta(days=1)
     future = (datetime.now() + timedelta(hours=3)).strftime("%H:%M")
-    svc.upsert_crawl_result(db_session, [_row(match_time=future, buy_end_time=future)])
+    svc.upsert_crawl_result(db_session, [
+        _row(process_date=tomorrow.strftime("%Y-%m-%d"), match_date=tomorrow,
+             match_time=future, buy_end_time=future)
+    ])
     rec = db_session.query(models.JingcaiMatchOdds).first()
     st = svc.derive_sale_status(rec)
     assert st["sale_status"] == "open"

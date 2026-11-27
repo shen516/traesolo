@@ -26,3 +26,10 @@ RequireRoleManage = Depends(require_permissions("role:manage"))
 RequirePredictionCalc = Depends(require_permissions("match:upcoming", "match:finished", "match:manage", "model:manage"))
 RequirePredictionBatch = Depends(require_permissions("model:manage", "match:manage"))
 RequireSimulation = Depends(require_permissions("simulation:view", "model:manage"))
+RequirePushManage = Depends(require_permissions("push:manage"))
+
+# --- 内容 / 营销 / 模拟选号（读 + 领取，仅登录即可，不含敏感写操作） ---
+RequireExpertRead = Depends(require_permissions("expert:view"))
+RequireNewsRead = Depends(require_permissions("news:view"))
+RequireCouponRead = Depends(require_permissions("coupon:view", "coupon:claim"))
+RequireSimulationPick = Depends(require_permissions("simulation:pick"))

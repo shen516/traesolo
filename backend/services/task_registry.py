@@ -1,4 +1,4 @@
-"""定时任务定义（单一数据源）
+"""定时任务定义（单一数据源）——层1：任务定义与注册引导。
 
 main.py 启动时通过 register_all() 注册到调度器；
 新增任务时只需在此文件添加一条记录。
@@ -33,7 +33,7 @@ def get_task_definitions(crawler_service) -> List[Tuple[str, Callable, int, str,
             30,
             "竞彩比分采集",
             "odds",
-            "定时采集 trade.500.com/jczq 比分页投注区 SP（分析用，默认 30 分钟）",
+            "定时采集 trade.500.com/jczq 比分页投注区 SP（分析用，默认 30 分钟）；jingcai_trade_all_crawl 启用时自动跳过（由其双写覆盖 matches 表与 OddsSnapshot）",
         ),
         (
             "jingcai_hh_crawl",
@@ -41,7 +41,7 @@ def get_task_definitions(crawler_service) -> List[Tuple[str, Callable, int, str,
             30,
             "竞彩半全场采集",
             "odds",
-            "定时采集 trade.500.com/jczq?playid=272 半全场 9 项真实 SP 并推导半场三选一（分析用，默认 30 分钟）",
+            "定时采集 trade.500.com/jczq?playid=272 半全场 9 项真实 SP 并推导半场三选一（分析用，默认 30 分钟）；jingcai_trade_all_crawl 启用时自动跳过（由其双写覆盖 matches 表与 OddsSnapshot）",
         ),
         (
             "jingcai_bf_history_crawl",
@@ -49,7 +49,7 @@ def get_task_definitions(crawler_service) -> List[Tuple[str, Callable, int, str,
             360,
             "竞彩分析历史比分回补",
             "odds",
-            "定时回补 trade.500.com/jczq?playid=271 历史日期比分投注区 SP，补齐「竞彩分析」历史比分列表（默认 6 小时，每次回补近 30 天）",
+            "定时回补 trade.500.com/jczq?playid=271 历史日期比分投注区 SP，补齐「竞彩分析」历史比分列表（默认 6 小时，每次回补近 90 天）；jingcai_trade_history 启用时自动跳过（由其双写覆盖）",
         ),
         (
             "jingcai_trade_all_crawl",
@@ -74,6 +74,46 @@ def get_task_definitions(crawler_service) -> List[Tuple[str, Callable, int, str,
             "竞彩全玩法历史回补",
             "odds",
             "向后回补近 30 个销售日的全玩法 SP 与赛果到 jingcai_match_odds，供赛果校验与历史分析对照（分析用，默认 6 小时）",
+        ),
+        (
+            "jclq_trade_all_crawl",
+            crawler_service.crawl_jclq_trade_all,
+            30,
+            "竞篮全玩法采集",
+            "odds",
+            "定时采集 trade.500.com/jclq 混合过关页全玩法（胜负/让分胜负/大小分/胜分差）SP 与 subactive 开关，落 jclq_match_odds 在售视图（分析用，默认 30 分钟）",
+        ),
+        (
+            "jclq_trade_poll",
+            crawler_service.crawl_jclq_trade_poll,
+            5,
+            "竞篮全玩法轮询",
+            "odds",
+            "轻量轮询：临近开赛或已开赛/完赛缺赛果时才抓取并回补，否则跳过（低成本，默认 5 分钟）",
+        ),
+        (
+            "jclq_trade_history",
+            crawler_service.crawl_jclq_trade_history,
+            360,
+            "竞篮全玩法历史回补",
+            "odds",
+            "向后回补近 7 个销售日的竞篮全玩法 SP 到 jclq_match_odds（篮球源站仅约 7 天回溯，默认 6 小时）",
+        ),
+        (
+            "jclq_prediction_calc",
+            crawler_service.crawl_jclq_prediction,
+            60,
+            "竞篮预测计算",
+            "odds",
+            "读取 jclq_match_odds 近 7 天赔率，用市场赔率反推（Shin 去水）+ 历史赛果校准计算全玩法概率并落 jclq_predictions（仅供分析，不构成投注建议，默认 60 分钟）",
+        ),
+        (
+            "jclq_team_stats_crawl",
+            crawler_service.crawl_jclq_team_stats,
+            360,
+            "竞篮P2攻防统计采集",
+            "odds",
+            "从 odds.500.com/lq/shuju.php?id={fixture_id} 近期战绩表回补已完赛球队得失分到 jclq_team_stats（source=500_fenxi，默认 6 小时）",
         ),
         (
             "jingcai_score_crawl",
@@ -195,6 +235,14 @@ def get_task_definitions(crawler_service) -> List[Tuple[str, Callable, int, str,
             "injury",
             "ESPN 伤病 → 临近场次 injury 风控预警（分析用，默认 2 小时）",
         ),
+        (
+            "content_sync",
+            crawler_service.crawl_content_sync,
+            30,
+            "内容数据同步",
+            "content",
+            "本库衍生生产内容模块数据（专家推荐/资讯/券模板，仅展示不构成投注建议，默认 30 分钟）",
+        ),
     ]
 
 
@@ -202,6 +250,18 @@ def get_system_task_definitions() -> List[Tuple[str, Callable, int, str, str, st
     """系统类任务（非采集）：订阅到期检查、模拟投注结算等。"""
     from services.subscription_service import expire_overdue_subscriptions_task
     from services.simulation_bet_service import settle_task
+    from services.sla_alert_service import sla_breach_check
+    from services.push_service import (
+        push_reminder_scan, push_kickoff_scan, push_finish_scan,
+        push_device_cleanup, push_expire_history,
+    )
+    from services.understat_sentinel import probe_understat_availability
+    from services.understat_team_xg_crawler import crawl_understat_team_xg
+
+    def _understat_xg_task(*args, **kwargs):
+        """系统任务包装：Understat 位置级 xG 采集（哨兵守卫内置）。"""
+        return crawl_understat_team_xg(*args, **kwargs)
+
     return [
         (
             "subscription_expire_check",
@@ -219,6 +279,70 @@ def get_system_task_definitions() -> List[Tuple[str, Callable, int, str, str, st
             "simulation",
             "扫描 pending 且赛事已 finished 的模拟投注单，按实际赛果核对命中并计算模拟派奖（幂等，每 5 分钟）",
         ),
+        (
+            "sla_breach_check",
+            sla_breach_check,
+            360,
+            "SLA 违约巡检",
+            "quality",
+            "各联赛逐场统计覆盖率低于 SLA 目标时写入风险预警并更新指标（默认 6 小时）",
+        ),
+        (
+            "push_reminder_scan",
+            push_reminder_scan,
+            5,
+            "赛前提醒推送",
+            "push",
+            "扫描用户赛前提醒订阅，在 advance_minutes 前发送推送（每 5 分钟）",
+        ),
+        (
+            "push_kickoff_scan",
+            push_kickoff_scan,
+            5,
+            "开赛推送",
+            "push",
+            "扫描即将开赛的赛事，向订阅用户发送开赛通知（每 5 分钟）",
+        ),
+        (
+            "push_finish_scan",
+            push_finish_scan,
+            10,
+            "完赛推送",
+            "push",
+            "扫描刚完赛的赛事，向订阅用户发送比分结果（每 10 分钟）",
+        ),
+        (
+            "push_device_cleanup",
+            push_device_cleanup,
+            1440,
+            "推送设备清理",
+            "push",
+            "清理超过 90 天未活跃的设备 token（每日）",
+        ),
+        (
+            "push_expire_history",
+            push_expire_history,
+            1440,
+            "推送历史过期",
+            "push",
+            "删除 180 天前的推送历史记录（每日）",
+        ),
+        (
+            "understat_sentinel",
+            probe_understat_availability,
+            1440,
+            "Understat 可达性哨兵",
+            "sentinel",
+            "每日 1 GET 探测 understat.com 可达性（位置级 xG 接入前置，reachable/maintenance/degraded/blocked 四态落采集日志）",
+        ),
+        (
+            "understat_team_xg_crawl",
+            _understat_xg_task,
+            1440,
+            "Understat位置级xG采集",
+            "match",
+            "Understat league 页 datesData 全季比赛级真实 xG 写 match_team_stats.xg（哨兵非 reachable 时早退不写库；默认每日 1 次）",
+        ),
     ]
 
 
@@ -226,7 +350,11 @@ def get_system_task_definitions() -> List[Tuple[str, Callable, int, str, str, st
 RETIRED_TASK_IDS = frozenset({"player_crawl"})
 
 # 首次注册即默认启用的任务（无 DB 记录时启用一次；用户停用后不再强开）
-DEFAULT_ENABLED_TASK_IDS = frozenset({"subscription_expire_check"})
+DEFAULT_ENABLED_TASK_IDS = frozenset({
+    "subscription_expire_check",
+    "understat_sentinel",
+    "understat_team_xg_crawl",
+})
 
 
 def register_all(scheduler, crawler_service, *, enable_defaults: bool = True) -> None:
@@ -245,73 +373,11 @@ def register_all(scheduler, crawler_service, *, enable_defaults: bool = True) ->
 def ensure_task_registry(*, enable_defaults: bool = False) -> None:
     """进程内注册表为空时补注册。worker 不启用默认任务，避免改写 DB 里的启停状态。"""
     from services.crawler_service import crawler_service
-    from services.scheduler_service import scheduler
+    from services.scheduler import scheduler
 
     if scheduler._registry:
         return
     register_all(scheduler, crawler_service, enable_defaults=enable_defaults)
-
-
-def _brief_result(result) -> dict:
-    if not isinstance(result, dict):
-        text = "" if result is None else str(result)
-        return {"value": text[:300]}
-    brief = {}
-    for key in (
-        "status", "message", "saved", "saved_count", "saved_matches",
-        "updated", "found", "error", "total_matches", "model_version",
-    ):
-        if key in result and result[key] is not None:
-            brief[key] = result[key]
-    if not brief:
-        brief["keys"] = list(result.keys())[:12]
-    return brief
-
-
-def invoke_scheduled_task(task_id: str, lock_token: str = None) -> dict:
-    """同步执行已注册任务，直到函数返回。供 worker 与线程回退调用，不要在调度线程里直接用。"""
-    from services.scheduler_service import scheduler
-    from services.task_run_lock import task_run_lock
-
-    ensure_task_registry(enable_defaults=False)
-    info = scheduler._registry.get(task_id) or {}
-    func = info.get("func")
-    if func is None:
-        return {"task_id": task_id, "success": False, "error": "任务未注册"}
-
-    token = lock_token if lock_token and task_run_lock.refresh(task_id, lock_token) else None
-    if token is None:
-        token = task_run_lock.acquire(task_id)
-    if not token:
-        logger.info("跳过任务 %s：已有一份正在执行", task_id)
-        return {
-            "task_id": task_id,
-            "success": False,
-            "skipped": True,
-            "message": "任务正在执行",
-        }
-
-    task_run_lock.write_status(task_id, {
-        "phase": "running",
-        "in_progress": True,
-        "message": "执行中",
-    })
-    task_run_lock.start_heartbeat(task_id, token)
-    logger.info("开始执行定时任务: %s", task_id)
-    try:
-        result = func()
-        scheduler._update_last_run(task_id)
-        logger.info("定时任务完成: %s", task_id)
-        return {
-            "task_id": task_id,
-            "success": True,
-            "result": _brief_result(result),
-        }
-    except Exception as e:
-        logger.exception("定时任务失败: %s", task_id)
-        return {"task_id": task_id, "success": False, "error": str(e)}
-    finally:
-        task_run_lock.release(task_id, token)
 
 
 def _enable_default_tasks(scheduler) -> None:

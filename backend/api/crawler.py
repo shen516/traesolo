@@ -10,7 +10,7 @@ from db.models import CrawlLog
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text
 from datetime import date, datetime, timedelta
-from services.scheduler_service import scheduler
+from services.scheduler import scheduler
 from services.crawler_service import crawler_service
 from services.crud_service import CrawlLogService
 from services.app_log_service import (

@@ -84,11 +84,17 @@ def require_permissions(*codes: str):
 
 
 def user_has_any_permission(user: User, *codes: str) -> bool:
-    """检查用户是否拥有任一权限（super_admin/admin 角色直接放行）。"""
+    """检查用户是否拥有任一权限。
+
+    super_admin 角色直接放行（种子绑定全部权限，行为等价但可约束）；
+    其余角色严格按 `_session_permissions` 交集判定。不再对 `admin` 角色
+    硬编码放行——自定义 `admin` code 角色须在权限表中显式授权，
+    否则无权（修复"管理员细粒度权限无效"，避免 admin 后门绕过权限表）。
+    """
     if not codes:
         return True
     roles = {r.get("code") for r in (getattr(user, "_session_roles", []) or []) if isinstance(r, dict)}
-    if "super_admin" in roles or "admin" in roles:
+    if "super_admin" in roles:
         return True
     perms = set(getattr(user, "_session_permissions", []) or [])
     return bool(perms.intersection(codes))
@@ -126,9 +132,14 @@ def assert_self_or_permission(user: User, target_user_id: int, *codes: str) -> N
 # ===== 订阅权益门控 =====
 
 def get_entitlements(user: User, db: Session) -> Set[str]:
-    """解析当前用户的有效订阅权益码。super_admin/admin 角色直接放行全集。"""
+    """解析当前用户的有效订阅权益码。super_admin 角色直接放行全集。
+
+    不再对 `admin` 角色硬编码放行：admin code 角色须有实际订阅权益，
+    否则按 `get_user_features` 判定（与 user_has_any_permission 一致，
+    移除 admin 后门，保证管理员可被细粒度约束）。
+    """
     roles = {r.get("code") for r in (getattr(user, "_session_roles", []) or []) if isinstance(r, dict)}
-    if "super_admin" in roles or "admin" in roles:
+    if "super_admin" in roles:
         return subscription_all_features(db)
     return get_user_features(db, user)
 

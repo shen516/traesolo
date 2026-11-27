@@ -8,6 +8,8 @@ prediction:
 poisson:
   max_goals: 10
   home_advantage: 1.15
+  # Dixon-Coles 低分修正初始值（训练网格搜索可覆盖；0 = 关闭）
+  rho: 0.0
   league_avg_goals:
     EPL: 2.85
     LALIGA: 2.50
@@ -41,13 +43,19 @@ xg:
   shrink_k: 4.0
   min_matches: 2
 
-# 模型融合权重（四者归一化）
+# 模型融合权重（五者归一化；market 无赔率场次自动回退四路重归一）
 ensemble:
   weights:
     elo: 0.30
     poisson: 0.30
     xg: 0.22
     monte_carlo: 0.18
+    market: 0.0
+  # 市场赔率第五路：竞彩不让球胜平负 SP 去水后融合（赛前已知，无前视）
+  market_odds:
+    enabled: true
+    max_weight: 0.40
+    weight_options: [0.0, 0.10, 0.20, 0.30, 0.40]
   # 限制 MC 上限，减轻与泊松共线（MC 由泊松 λ 采样）
   max_monte_carlo_weight: 0.28
   min_monte_carlo_weight: 0.05
@@ -68,18 +76,34 @@ ensemble:
     half_life_days: 180
   # 评测：网格搜索主指标 + walk-forward 折数
   evaluation:
-    primary_metric: brier   # brier | accuracy | log_loss
+    primary_metric: brier   # brier | accuracy | log_loss | rps
     walk_forward_folds: 3
     calibration_bins: 5
-  # 分联赛超参搜索网格（主场优势、ELO K）
+  # 分联赛超参搜索网格（主场优势、ELO K、Dixon-Coles ρ）
   hyperparams:
     elo_k_options: [20, 24, 28, 32, 36, 40]
     elo_home_advantage_options: [50, 75, 100, 125, 150]
     poisson_home_advantage_options: [1.05, 1.10, 1.15, 1.20, 1.25]
+    poisson_rho_options: [-0.15, -0.10, -0.05, 0.0]
   # 分析场景：见 DOC/预测分析场景规则.md
   analysis_scenarios:
     enabled: true
     apply_primary: true   # true=顶栏结论用自动选中的场景；false=始终整合版
+
+# 竞篮近期状态因子（M8 阶段1）：从 jclq_match_odds 既有赛果派生主客近 N 场
+# 得失分/胜负率，对主胜概率做 tanh 压缩微调（仅后端计算，不构成投注建议）。
+# enabled=false（默认）时保持 market_calibrated 基线（纯市场 + 历史校准），输出行为不变。
+jclq_factor:
+  enabled: false          # 默认关闭：回退纯市场+历史校准基线
+  window: 10              # 近 N 场滚动窗口
+  weight: 0.03            # 因子对主胜概率最大 ±调整（0.03 = ±3pp）
+  min_n: 3                # 最小样本量（低于此值不启用因子）
+  scale: 8.0              # 场均净胜分差 → tanh 压缩尺度（分）
+  # M8 阶段2：P2 攻防强度校准（读取 jclq_team_stats 主客近 N 场得失分）
+  defense:
+    enabled: false        # 默认关闭：攻防校准不参与，保持基线
+    weight: 0.02          # 攻防强度对主胜概率最大 ±调整（0.02 = ±2pp）
+    scale: 10.0           # 攻防强度差 → tanh 压缩尺度（分）
 
 # 竞彩比分 Top3：历史相似盘口比分分布（看盘对照，不参与融合；见 services/jingcai_score_top3.py）
 # 参数用 scripts/tune_score_top3.py 回测网格搜索确定（2026-10 样本仅 ~350 场，先验权重偏大；样本增多后重跑）
@@ -214,3 +238,9 @@ database:
   # MySQL 本地开发示例（密码通过 DATABASE_URL 环境变量注入更安全）:
   # url: mysql+pymysql://football:Football@2026!x@localhost:3306/football_analytics
   url: mysql+pymysql://root:123456@localhost:13306/football
+
+# FCM 推送配置
+fcm:
+  credentials_path: ""
+  project_id: ""
+  dry_run: true

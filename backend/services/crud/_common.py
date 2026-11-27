@@ -8,4 +8,5 @@ from db.models import (
     UserFollowedLeague, UserHistory, UserPreference, ModelVersion, RiskAlert, Standing,
     TopScorer, AccuracyTrend, CrawlLog, Player, MatchPlayerStat, MatchTeamStat,
     OddsSnapshot,
+    Expert, ExpertRecommendation, NewsArticle, Coupon, UserCoupon, SimulationPick,
 )

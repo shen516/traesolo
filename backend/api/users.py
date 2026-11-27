@@ -82,13 +82,32 @@ _SELF_PROTECTED_FIELDS = frozenset({"is_active", "role_ids", "level"})
 
 
 def _is_admin_role(user: User) -> bool:
-    """会话角色含 admin/super_admin 视为管理员，与 require_permissions 的放行语义一致。"""
+    """会话角色含 admin/super_admin 视为管理员（用于防提权保护）。
+
+    注意：这是「系统角色」判定（含 admin），用于阻止普通用户自提权到
+    admin/super_admin 系统角色。需要「放行语义」（细粒度权限）请用
+    `_is_super_admin_role` 或 `user_has_any_permission`。
+    """
     roles = {
         r.get("code")
         for r in (getattr(user, "_session_roles", []) or [])
         if isinstance(r, dict)
     }
     return bool(roles & _SYSTEM_ROLE_CODES)
+
+
+def _is_super_admin_role(user: User) -> bool:
+    """仅 super_admin 角色视为全权管理员（放行语义）。
+
+    与 `user_has_any_permission` 一致：不再把 `admin` code 角色当作全权
+    放行，admin 须按权限表细粒度约束（修复管理员细粒度权限无效）。
+    """
+    roles = {
+        r.get("code")
+        for r in (getattr(user, "_session_roles", []) or [])
+        if isinstance(r, dict)
+    }
+    return "super_admin" in roles
 
 
 def _filter_role_ids(db: Session, role_ids: List[int], current: User) -> List[int]:
@@ -111,8 +130,8 @@ def _filter_role_ids(db: Session, role_ids: List[int], current: User) -> List[in
 
 
 def _can_manage_user(current: User) -> bool:
-    """是否可管理他人（含分配角色）：admin 角色或持有 user:edit/user:manage 之一。"""
-    return _is_admin_role(current) or user_has_any_permission(current, "user:edit", "user:manage")
+    """是否可管理他人（含分配角色）：super_admin 或持有 user:edit/user:manage 之一。"""
+    return _is_super_admin_role(current) or user_has_any_permission(current, "user:edit", "user:manage")
 
 
 def hash_password(password: str) -> str:
@@ -303,10 +322,10 @@ async def update_user(
     is_self = current.id == user_id
 
     if is_self:
-        # 编辑本人：默认只允许改基础资料；角色/启停/等级必须显式持有 user:edit 或 admin 角色。
+        # 编辑本人：默认只允许改基础资料；角色/启停/等级必须显式持有 user:edit 或 super_admin 角色。
         # 不能走 assert_self_or_permission —— 它遇到 self-equality 会短路放行，恰好让本分支失效。
         sensitive = _SELF_PROTECTED_FIELDS.intersection(update_data.keys())
-        if sensitive and not (user_has_any_permission(current, "user:edit") or _is_admin_role(current)):
+        if sensitive and not (user_has_any_permission(current, "user:edit") or _is_super_admin_role(current)):
             raise HTTPException(status_code=403, detail="无权修改敏感字段")
     else:
         if not _can_manage_user(current):

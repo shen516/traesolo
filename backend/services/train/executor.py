@@ -14,6 +14,7 @@ from db.models import Match, MatchPlayerStat, Team
 from services.train.hyperparam import (
     grid_search_weights,
     precompute_components,
+    precompute_components_walk_forward,
     validation_slice,
 )
 from services.train.smoothing import blend_weights, soft_blend_beta, smooth_weights
@@ -88,6 +89,61 @@ def get_training_data(db: Session, start_date: date = None, end_date: date = Non
     )
     return matches
 
+def replay_elo_scored(
+    matches: list,
+    ensemble,
+    k_by_league: dict,
+    ha_by_league: dict,
+    default_k: float,
+    default_ha: float,
+    val_ids: set,
+) -> tuple:
+    """时序重放 ELO，验证场在"更新前"用折前评级评分（消除前视偏差）。
+
+    与 simulate_elo_ratings + score_elo_predictions 的关键差异：
+    1. 验证场先用该场之前的评级预测、再吸收该场结果，评分不含未来信息；
+    2. 重放初值统一取 initial_rating——ensemble.elo.ratings 可能已被上一轮
+       训练的终盘评级污染（含本轮验证场），不可作为重放初值。
+    返回 (ratings, accuracy)。
+    """
+    ratings = {}
+    correct = 0
+    n = 0
+    for match in matches:
+        home_team = match.home_team_id
+        away_team = match.away_team_id
+        hg, ag = match.home_goals, match.away_goals
+        if not home_team or not away_team:
+            continue
+        if home_team not in ratings:
+            ratings[home_team] = float(ensemble.elo.initial_rating)
+        if away_team not in ratings:
+            ratings[away_team] = float(ensemble.elo.initial_rating)
+        lid = match.league_id or "UNKNOWN"
+        k = float(k_by_league.get(lid, default_k))
+        ha = float(ha_by_league.get(lid, default_ha))
+        if match.id in val_ids and hg is not None and ag is not None:
+            probs = ensemble.elo.predict_prob(
+                home_team, away_team,
+                rating_a=ratings[home_team],
+                rating_b=ratings[away_team],
+                home_advantage=ha,
+            )
+            h, d, a = probs["home_win_prob"], probs["draw_prob"], probs["away_win_prob"]
+            pred = "home" if h >= d and h >= a else ("away" if a >= d else "draw")
+            actual = "home" if hg > ag else ("away" if hg < ag else "draw")
+            if pred == actual:
+                correct += 1
+            n += 1
+        if hg is None or ag is None:
+            continue
+        ensemble.elo.update_match(
+            ratings, home_team, away_team, int(hg), int(ag),
+            k_factor=k, home_advantage=ha,
+        )
+    accuracy = (correct / n) if n else 0.0
+    return ratings, accuracy
+
 def train_elo_model(db: Session, matches: list) -> dict:
     """时序训练 ELO，并搜索全局/分联赛 K 与主场加成。"""
     from services.ensemble_registry import get_ensemble
@@ -125,13 +181,13 @@ def train_elo_model(db: Session, matches: list) -> dict:
     }
     best_global_acc = -1.0
     best_ratings = None
+    global_val_ids = {m.id for m in global_val}
     for k in options_k:
         for ha in options_ha:
-            ratings = simulate_elo_ratings(
-                matches, ensemble, {}, {}, default_k=k, default_ha=ha
-            )
-            acc = score_elo_predictions(
-                global_val, ratings, ensemble, {}, default_ha=ha
+            ratings, acc = replay_elo_scored(
+                matches, ensemble, {}, {},
+                default_k=float(k), default_ha=float(ha),
+                val_ids=global_val_ids,
             )
             if acc > best_global_acc:
                 best_global_acc = acc
@@ -168,13 +224,11 @@ def train_elo_model(db: Session, matches: list) -> dict:
             }
             continue
 
-        baseline_ratings = simulate_elo_ratings(
+        baseline_ids = {m.id for m in val_slice}
+        _, baseline_acc = replay_elo_scored(
             matches, ensemble, k_map, ha_map,
             default_k=best_global["elo_k"], default_ha=best_global["elo_home_advantage"],
-        )
-        baseline_acc = score_elo_predictions(
-            val_slice, baseline_ratings, ensemble, ha_map,
-            default_ha=best_global["elo_home_advantage"],
+            val_ids=baseline_ids,
         )
         best_k = best_global["elo_k"]
         best_ha = best_global["elo_home_advantage"]
@@ -183,14 +237,11 @@ def train_elo_model(db: Session, matches: list) -> dict:
             for ha in options_ha:
                 trial_k = {**k_map, lid: float(k)}
                 trial_ha = {**ha_map, lid: float(ha)}
-                ratings = simulate_elo_ratings(
+                _, acc = replay_elo_scored(
                     matches, ensemble, trial_k, trial_ha,
                     default_k=best_global["elo_k"],
                     default_ha=best_global["elo_home_advantage"],
-                )
-                acc = score_elo_predictions(
-                    val_slice, ratings, ensemble, trial_ha,
-                    default_ha=best_global["elo_home_advantage"],
+                    val_ids=baseline_ids,
                 )
                 if acc > best_acc + 0.005:
                     best_acc = acc
@@ -424,15 +475,12 @@ def train_poisson_model(db: Session, matches: list) -> dict:
         "time_decay": {"enabled": decay_on, "half_life_days": half_life},
     }
 
-def train_xg_model(db: Session, matches: list) -> dict:
-    """从 match_player_stats 射门/射正估计球队 xG 攻防参数。"""
-    from services.ensemble_registry import get_ensemble
-    ensemble = get_ensemble()
-    from models.xg_model import XGModel
+def load_match_shot_stats(db: Session, matches: list) -> dict:
+    """逐场逐队射门/射正统计：{(match_id, str(team_id)): {shots, sot, goals_stat, is_home}}。
 
-    if not matches:
-        return {"status": "success", "trained_teams": 0, "matches_with_stats": 0}
-
+    MatchPlayerStat 优先（team_id 为空按主客场推断），
+    球员行缺失的场次用 MatchTeamStat 兜底；供 xG 训练与 walk-forward 重放共用。
+    """
     match_by_id = {m.id: m for m in matches}
     match_ids = list(match_by_id.keys())
 
@@ -476,7 +524,8 @@ def train_xg_model(db: Session, matches: list) -> dict:
                 .filter(MatchTeamStat.match_id.in_(chunk))
                 .all()
             )
-        for r in team_rows:
+        # P2 双源并存时非 500 行（ESPN 聚合）优先，500 行仅补缺口
+        for r in sorted(team_rows, key=lambda r: (r.source or "") == "500_fenxi"):
             key = (r.match_id, str(r.team_id))
             if key in per_match_team:
                 continue
@@ -488,6 +537,19 @@ def train_xg_model(db: Session, matches: list) -> dict:
             }
     except Exception as e:
         logger.debug("merge match_team_stats for xG skipped: %s", e)
+    return per_match_team
+
+def train_xg_model(db: Session, matches: list) -> dict:
+    """从 match_player_stats 射门/射正估计球队 xG 攻防参数。"""
+    from services.ensemble_registry import get_ensemble
+    ensemble = get_ensemble()
+    from models.xg_model import XGModel
+
+    if not matches:
+        return {"status": "success", "trained_teams": 0, "matches_with_stats": 0}
+
+    match_by_id = {m.id: m for m in matches}
+    per_match_team = load_match_shot_stats(db, matches)
 
     if not per_match_team:
         return {
@@ -701,6 +763,16 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
         getattr(ensemble, "hyperparam_options", {}).get("poisson_home_advantage")
         or [1.05, 1.10, 1.15, 1.20, 1.25]
     )
+    poisson_rho_options = list(
+        getattr(ensemble, "hyperparam_options", {}).get("poisson_rho")
+        or [-0.15, -0.10, -0.05, 0.0]
+    )
+    # 组合 (泊松主场优势, DC ρ) 网格；wf 缓存选项下标即此列表下标
+    ha_rho_options = [
+        (float(ha), float(rho))
+        for ha in poisson_ha_options
+        for rho in poisson_rho_options
+    ]
 
     # 训练前快照：用于 EMA，降低小样本联赛权重抖动
     prev_global_w = dict(ensemble.weights or {})
@@ -729,6 +801,36 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
         others = [m for m in global_val if (m.league_id or "") not in priority_set]
         global_val = (preferred + others)[:150]
 
+    # —— Walk-forward 无前视验证缓存：一次时序重放服务全部 (泊松主场, DC ρ) 选项 ——
+    # 验证场分量仅由该场之前样本形成的状态计算（ELO 评级/攻防力/xG 均为折前快照），
+    # 消除旧 precompute_components 用全量聚合参数评分验证场的前视偏差。
+    wf_val_matches = {}
+    for lid, lm in by_league.items():
+        for m in validation_slice(lm):
+            wf_val_matches[m.id] = m
+    for m in global_val:
+        wf_val_matches[m.id] = m
+    wf_caches = {}
+    try:
+        wf_caches = precompute_components_walk_forward(
+            matches,
+            list(wf_val_matches.values()),
+            ensemble,
+            ha_rho_options,
+            per_match_team=load_match_shot_stats(db, matches),
+        )
+        if not wf_caches:
+            logger.warning("walk-forward 验证缓存为空，回退旧验证路径")
+    except Exception as e:
+        logger.warning("walk-forward 验证缓存构建失败，回退旧验证路径: %s", e)
+        wf_caches = {}
+
+    def _val_cache(val_list, opt_idx, hyperparams):
+        if wf_caches and opt_idx is not None:
+            bucket = wf_caches.get(opt_idx) or {}
+            return [bucket[m.id] for m in val_list if m.id in bucket]
+        return precompute_components(val_list, ensemble, hyperparams=hyperparams)
+
     ghp = ensemble.get_hyperparams_for_league(None)
     best_global_hp = dict(ghp)
     best_global_acc = -1.0
@@ -738,12 +840,13 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
     best_global_metrics = {"n": 0, "accuracy": -1.0, "brier": 9e9}
     from services.eval_metrics import is_better, score_cache as eval_score_cache
 
-    for p_ha in poisson_ha_options:
+    for opt_i, (p_ha, p_rho) in enumerate(ha_rho_options):
         trial_hp = {
             **ghp,
             "poisson_home_advantage": float(p_ha),
+            "poisson_rho": float(p_rho),
         }
-        cache = precompute_components(global_val, ensemble, hyperparams=trial_hp)
+        cache = _val_cache(global_val, opt_i, trial_hp)
         if len(cache) < 5:
             continue
         w, acc, metrics = grid_search_weights(cache, weight_options, ensemble=ensemble)
@@ -756,6 +859,9 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
             best_global_cache = cache
 
     # 全局权重 EMA（按总样本自适应 α）
+    # 折数记账：EMA 重评分用不含 folds 的 score_cache 结果整体覆盖 metrics，
+    # 先捕获网格选择阶段实际使用的折数（否则 global_folds 会误记 1）
+    global_folds_used = int(best_global_metrics.get("folds") or 1)
     raw_global_w = dict(best_global_w)
     best_global_w, global_alpha = smooth_weights(ensemble, best_global_w, prev_global_w, sample_n=len(matches),
     )
@@ -790,6 +896,7 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
                     "elo_k": round(float(base_hp["elo_k"]), 2),
                     "elo_home_advantage": round(float(base_hp["elo_home_advantage"]), 2),
                     "poisson_home_advantage": round(float(best_global_hp["poisson_home_advantage"]), 4),
+                    "poisson_rho": round(float(best_global_hp.get("poisson_rho", 0.0) or 0.0), 4),
                 },
             }
             league_hp_map[lid] = league_meta[lid]["hyperparams"]
@@ -811,6 +918,7 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
                     "elo_k": round(float(base_hp["elo_k"]), 2),
                     "elo_home_advantage": round(float(base_hp["elo_home_advantage"]), 2),
                     "poisson_home_advantage": round(float(best_global_hp["poisson_home_advantage"]), 4),
+                    "poisson_rho": round(float(best_global_hp.get("poisson_rho", 0.0) or 0.0), 4),
                 },
             }
             league_hp_map[lid] = league_meta[lid]["hyperparams"]
@@ -822,18 +930,29 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
         best_hp = {
             **base_hp,
             "poisson_home_advantage": best_global_hp["poisson_home_advantage"],
+            "poisson_rho": float(best_global_hp.get("poisson_rho", 0.0) or 0.0),
         }
         best_cache_n = 0
         best_cache = []
-        global_cache = precompute_components(
-            val_slice, ensemble, hyperparams=best_global_hp
+        g_idx = next(
+            (
+                i for i, (p_ha, p_rho) in enumerate(ha_rho_options)
+                if abs(float(p_ha) - float(best_global_hp["poisson_home_advantage"])) < 1e-9
+                and abs(float(p_rho) - float(best_global_hp.get("poisson_rho", 0.0) or 0.0)) < 1e-9
+            ),
+            None,
         )
+        global_cache = _val_cache(val_slice, g_idx, best_global_hp)
         global_metrics = eval_score_cache(global_cache, best_global_w) if global_cache else {"n": 0, "accuracy": 0.0, "brier": 1.0}
         global_on_league = float(global_metrics.get("accuracy") or 0)
         primary = (getattr(ensemble, "evaluation", {}) or {}).get("primary_metric", "brier")
-        for p_ha in poisson_ha_options:
-            trial_hp = {**base_hp, "poisson_home_advantage": float(p_ha)}
-            cache = precompute_components(val_slice, ensemble, hyperparams=trial_hp)
+        for opt_i, (p_ha, p_rho) in enumerate(ha_rho_options):
+            trial_hp = {
+                **base_hp,
+                "poisson_home_advantage": float(p_ha),
+                "poisson_rho": float(p_rho),
+            }
+            cache = _val_cache(val_slice, opt_i, trial_hp)
             if len(cache) < min_val:
                 continue
             w, acc, metrics = grid_search_weights(cache, weight_options, ensemble=ensemble)
@@ -852,6 +971,7 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
             best_hp = {
                 **base_hp,
                 "poisson_home_advantage": best_global_hp["poisson_home_advantage"],
+                "poisson_rho": float(best_global_hp.get("poisson_rho", 0.0) or 0.0),
             }
             best_cache_n = len(global_cache)
             best_cache = global_cache
@@ -869,6 +989,7 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
             chosen_hp = {
                 **base_hp,
                 "poisson_home_advantage": best_global_hp["poisson_home_advantage"],
+                "poisson_rho": float(best_global_hp.get("poisson_rho", 0.0) or 0.0),
             }
             hyper_source = "global_better"
             score_cache = global_cache
@@ -883,6 +1004,7 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
                 if abs(float(chosen_hp["poisson_home_advantage"]) - float(best_global_hp["poisson_home_advantage"])) > 1e-6
                 or abs(float(chosen_hp["elo_k"]) - float(best_global_hp["elo_k"])) > 1e-6
                 or abs(float(chosen_hp["elo_home_advantage"]) - float(best_global_hp["elo_home_advantage"])) > 1e-6
+                or abs(float(chosen_hp.get("poisson_rho", 0.0) or 0.0) - float(best_global_hp.get("poisson_rho", 0.0) or 0.0)) > 1e-6
                 else "global_better"
             )
             blend_beta = None
@@ -894,13 +1016,16 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
                 if score_cache:
                     chosen_metrics = eval_score_cache(score_cache, chosen_w)
                     acc = float(chosen_metrics.get("accuracy") or 0)
-                # 超参同步软混合（泊松主场）
+                # 超参同步软混合（泊松主场与 DC ρ）
                 if hyper_source == "league":
                     g_ha = float(best_global_hp["poisson_home_advantage"])
                     l_ha = float(chosen_hp["poisson_home_advantage"])
+                    g_rho = float(best_global_hp.get("poisson_rho", 0.0) or 0.0)
+                    l_rho = float(chosen_hp.get("poisson_rho", 0.0) or 0.0)
                     chosen_hp = {
                         **chosen_hp,
                         "poisson_home_advantage": blend_beta * l_ha + (1.0 - blend_beta) * g_ha,
+                        "poisson_rho": blend_beta * l_rho + (1.0 - blend_beta) * g_rho,
                     }
                     hyper_source = "league_blended"
 
@@ -917,6 +1042,7 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
             "elo_k": round(float(chosen_hp["elo_k"]), 2),
             "elo_home_advantage": round(float(chosen_hp["elo_home_advantage"]), 2),
             "poisson_home_advantage": round(float(chosen_hp["poisson_home_advantage"]), 4),
+            "poisson_rho": round(float(chosen_hp.get("poisson_rho", 0.0) or 0.0), 4),
         }
         league_meta[lid] = {
             "train_matches": sample_n,
@@ -924,6 +1050,7 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
             "validation_matches": best_cache_n or len(global_cache),
             "validation_accuracy": round(acc, 4),
             "validation_brier": round(float(chosen_metrics.get("brier") or 0), 4) if chosen_metrics else None,
+            "validation_rps": round(float(chosen_metrics.get("rps") or 0), 4) if chosen_metrics else None,
             "validation_log_loss": round(float(chosen_metrics.get("log_loss") or 0), 4) if chosen_metrics else None,
             "validation_ece": round(float(chosen_metrics.get("ece") or 0), 4) if chosen_metrics else None,
             "source": source,
@@ -959,6 +1086,7 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
             "elo_k": round(float(best_global_hp["elo_k"]), 2),
             "elo_home_advantage": round(float(best_global_hp["elo_home_advantage"]), 2),
             "poisson_home_advantage": round(float(best_global_hp["poisson_home_advantage"]), 4),
+            "poisson_rho": round(float(best_global_hp.get("poisson_rho", 0.0) or 0.0), 4),
         },
         "league_weights": {
             lid: meta["weights"] for lid, meta in league_meta.items()
@@ -974,9 +1102,10 @@ def train_ensemble_model(db: Session, matches: list) -> dict:
             "primary_metric": (getattr(ensemble, "evaluation", {}) or {}).get("primary_metric", "brier"),
             "walk_forward_folds": int((getattr(ensemble, "evaluation", {}) or {}).get("walk_forward_folds") or 3),
             "global_brier": round(float(best_global_metrics.get("brier") or 0), 4),
+            "global_rps": round(float(best_global_metrics.get("rps") or 0), 4),
             "global_log_loss": round(float(best_global_metrics.get("log_loss") or 0), 4),
             "global_ece": round(float(best_global_metrics.get("ece") or 0), 4),
-            "global_folds": int(best_global_metrics.get("folds") or 1),
+            "global_folds": global_folds_used,
         },
         "time_decay": dict(getattr(ensemble, "time_decay", {}) or {}),
         "max_monte_carlo_weight": float(getattr(ensemble, "max_monte_carlo_weight", 0.28) or 0.28),

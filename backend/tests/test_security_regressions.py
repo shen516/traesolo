@@ -19,6 +19,32 @@ def _unique(prefix: str) -> str:
     return f"{prefix}_{int(time.time() * 1000)}_{hashlib.md5(prefix.encode()).hexdigest()[:6]}"
 
 
+def _role_at(db, code: str, perm_codes) -> object:
+    """模块级角色构造器（供不使用 regression_ctx 的测试使用）。
+
+    与 fixture 内 _role 等价：按 code 查/建角色，并重建其权限绑定。
+    """
+    from db.models import Role, Permission, RolePermission
+
+    r = db.query(Role).filter(Role.code == code).first()
+    if r is None:
+        r = Role(name=code, code=code, is_system=False)
+        db.add(r)
+        db.commit()
+        db.refresh(r)
+    db.query(RolePermission).filter(RolePermission.role_id == r.id).delete(synchronize_session=False)
+    for pc in perm_codes:
+        p = db.query(Permission).filter(Permission.code == pc).first()
+        if not p:
+            p = Permission(name=pc, code=pc, type="button", parent_id=0)
+            db.add(p)
+            db.commit()
+            db.refresh(p)
+        db.add(RolePermission(role_id=r.id, permission_id=p.id))
+    db.commit()
+    return r
+
+
 def _seed_db():
     """创建/返回 (admin, sa_role, profile_view_perm, user_edit_perm, user_create_perm, user_manage_perm,
                viewer_role, editor_role)。"""
@@ -478,3 +504,45 @@ def test_admin_edit_self_basic_still_works(client: TestClient, regression_ctx):
         "level": "professional",
     })
     assert r.status_code == 200, f"admin 改自己应 200: {r.status_code} {r.text[:120]}"
+
+
+# ============================================================
+# P0: admin 角色 code 不再全权放行（细粒度权限修复）
+# ============================================================
+
+def test_admin_role_code_not_full_bypass(client: TestClient, regression_ctx):
+    """修复：admin code 角色须按权限表细粒度约束，不再无条件放行。
+
+    admin 角色仅绑定 profile:view，则不应有 user:edit 权限；
+    而 super_admin 角色仍全权放行。
+    """
+    ctx = regression_ctx
+    db = ctx["db"]
+    # 建一个 code="admin" 的角色，仅绑定 profile:view（无 user:edit）
+    admin_role = _role_at(db, "__regression_admin", ["profile:view"])
+    ctx["cleanup_roles"].append(admin_role)
+    admin_user = _mk_user(db, _unique("__reg_admin"), admin_role)
+    ctx["cleanup_users"].append(admin_user)
+    admin_user = _set_auth(admin_user)
+
+    from api.deps import user_has_any_permission
+    # admin code 角色：仅有 profile:view → 无 user:edit
+    assert user_has_any_permission(admin_user, "user:edit") is False
+    assert user_has_any_permission(admin_user, "profile:view") is True
+    # 无任何授权码 → 返回 True（空码语义，不变）
+    assert user_has_any_permission(admin_user) is True
+
+
+def test_super_admin_role_still_full_bypass(client: TestClient, regression_ctx):
+    """super_admin 角色仍全权放行（行为等价，种子绑定全部权限）。"""
+    ctx = regression_ctx
+    db = ctx["db"]
+    sa_user = _mk_user(db, _unique("__reg_sa"), ctx["admin"])
+    ctx["cleanup_users"].append(sa_user)
+    sa_user = _set_auth(sa_user)
+
+    from api.deps import user_has_any_permission
+    assert user_has_any_permission(sa_user, "user:edit") is True
+    assert user_has_any_permission(sa_user, "simulation:view") is True
+    assert user_has_any_permission(sa_user, "not_exist_code") is True
+

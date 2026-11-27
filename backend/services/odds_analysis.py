@@ -64,6 +64,31 @@ def implied_probs_from_sp(
     }
 
 
+def market_probs_from_match(src: Any) -> Optional[Dict[str, float]]:
+    """市场赔率 → 去水归一胜平负概率（融合第五路输入）。
+
+    优先取不让球胜平负（nspf）；nspf 缺失且让球盘口为 0 时退回 spf（等价盘）。
+    赔率为赛前挂牌值，无前视风险。仅供学习研究，不构成投注建议。
+    """
+    fields = _odds_fields(src)
+    probs = implied_probs_from_sp(
+        fields.get("odds_nspf_win"),
+        fields.get("odds_nspf_draw"),
+        fields.get("odds_nspf_lose"),
+    )
+    if not probs:
+        hc = fields.get("handicap")
+        if hc is not None and float(hc) == 0.0:
+            probs = implied_probs_from_sp(
+                fields.get("odds_spf_win"),
+                fields.get("odds_spf_draw"),
+                fields.get("odds_spf_lose"),
+            )
+    if not probs:
+        return None
+    return {"home": float(probs["home"]), "draw": float(probs["draw"]), "away": float(probs["away"])}
+
+
 NSPF_NOT_ON_SALE_CODE = "nspf_not_on_sale"
 NSPF_NOT_ON_SALE_MSG = (
     "胜平负未开售或缺少完整 SP（不影响模型预测计算）"

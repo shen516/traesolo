@@ -357,7 +357,7 @@ def _add_missing_columns():
     from sqlalchemy import inspect, text
     insp = inspect(engine)
     existing = {}
-    for table in ("leagues", "players"):
+    for table in ("leagues", "players", "user_preferences"):
         try:
             existing[table] = {c["name"] for c in insp.get_columns(table)}
         except Exception:
@@ -371,6 +371,10 @@ def _add_missing_columns():
         stmts.append("ALTER TABLE players ADD COLUMN photo VARCHAR(255) NULL")
     if "follow_include_children" not in existing.get("user_preferences", set()):
         stmts.append("ALTER TABLE user_preferences ADD COLUMN follow_include_children BOOLEAN NULL DEFAULT 0")
+    if "quiet_hours_start" not in existing.get("user_preferences", set()):
+        stmts.append("ALTER TABLE user_preferences ADD COLUMN quiet_hours_start VARCHAR(5) NULL")
+    if "quiet_hours_end" not in existing.get("user_preferences", set()):
+        stmts.append("ALTER TABLE user_preferences ADD COLUMN quiet_hours_end VARCHAR(5) NULL")
     # users 表也要查：首次登录必须改密码标记，旧库（含测试缓存库）缺该列
     try:
         existing["users"] = {c["name"] for c in insp.get_columns("users")}
@@ -411,6 +415,10 @@ def _init_roles_permissions(db):
         {"name": "历史比分", "code": "match:jingcai_bf_history", "type": "menu", "parent_id": 0, "path": "/jingcai-bf-history", "icon": "🏁", "sort_order": 2, "description": "历史竞彩比分列表与赛果核对（分析用）"},
         {"name": "分析汇总", "code": "match:jingcai_bf_summary", "type": "menu", "parent_id": 0, "path": "/jingcai-bf-summary", "icon": "📈", "sort_order": 3, "description": "历史比分上月与本月已出汇总（分析用）"},
         {"name": "竞彩足球配置", "code": "jingcai:config", "type": "menu", "parent_id": 0, "path": "/jingcai-config", "icon": "⚙️", "sort_order": 4, "description": "竞彩足球推荐比分数量等分析参数"},
+        # 竞彩篮球（A2 独立权限，与足球竞彩解耦）
+        {"name": "竞彩篮球", "code": "match:jingcai_lq", "type": "menu", "parent_id": 0, "path": "", "icon": "🏀", "sort_order": 5, "description": "竞彩篮球菜单"},
+        {"name": "竞篮列表", "code": "match:jingcai_lq_trade", "type": "menu", "parent_id": 0, "path": "/jingcai-lq-trade", "icon": "🎫", "sort_order": 6, "description": "竞彩篮球全玩法列表（分析用）"},
+        {"name": "竞篮预测", "code": "match:jingcai_lq_prediction", "type": "menu", "parent_id": 0, "path": "/jingcai-lq-prediction", "icon": "📊", "sort_order": 7, "description": "竞彩篮球预测（市场赔率反推+历史校准，分析用）"},
         # 联赛管理
         {"name": "联赛管理", "code": "league:manage", "type": "menu", "parent_id": 0, "path": "", "icon": "🏆", "sort_order": 4, "description": "联赛管理菜单"},
         {"name": "联赛列表", "code": "league:view", "type": "menu", "parent_id": 5, "path": "/leagues", "icon": "🏆", "sort_order": 1, "description": "联赛列表"},
@@ -429,6 +437,8 @@ def _init_roles_permissions(db):
         {"name": "角色权限", "code": "role:manage", "type": "menu", "parent_id": 11, "path": "/permissions", "icon": "🔐", "sort_order": 2, "description": "角色权限管理"},
         # 个人中心
         {"name": "个人中心", "code": "profile:view", "type": "menu", "parent_id": 0, "path": "/profile", "icon": "👤", "sort_order": 99, "description": "个人中心"},
+        # 推送管理
+        {"name": "推送管理", "code": "push:manage", "type": "menu", "parent_id": 0, "path": "/push", "icon": "🔔", "sort_order": 9, "description": "推送通知管理"},
         # 操作权限
         {"name": "用户新增", "code": "user:create", "type": "button", "parent_id": 12, "path": "", "icon": "", "sort_order": 1, "description": "创建用户"},
         {"name": "用户编辑", "code": "user:edit", "type": "button", "parent_id": 12, "path": "", "icon": "", "sort_order": 2, "description": "编辑用户"},
@@ -437,6 +447,12 @@ def _init_roles_permissions(db):
         {"name": "角色编辑", "code": "role:edit", "type": "button", "parent_id": 13, "path": "", "icon": "", "sort_order": 2, "description": "编辑角色"},
         {"name": "角色删除", "code": "role:delete", "type": "button", "parent_id": 13, "path": "", "icon": "", "sort_order": 3, "description": "删除角色"},
         {"name": "权限分配", "code": "role:assign", "type": "button", "parent_id": 13, "path": "", "icon": "", "sort_order": 4, "description": "分配角色权限"},
+        # 内容 / 营销 / 模拟选号（APP 首页模块，仅供学习研究展示，不构成投注建议）
+        {"name": "专家推荐", "code": "expert:view", "type": "menu", "parent_id": 0, "path": "", "icon": "📣", "sort_order": 10, "description": "专家/推荐内容（仅分析展示）"},
+        {"name": "资讯", "code": "news:view", "type": "menu", "parent_id": 0, "path": "", "icon": "📰", "sort_order": 11, "description": "资讯文章（官方信息/分析展示）"},
+        {"name": "领券中心", "code": "coupon:view", "type": "menu", "parent_id": 0, "path": "", "icon": "🎟️", "sort_order": 12, "description": "优惠券列表与领取"},
+        {"name": "领取优惠券", "code": "coupon:claim", "type": "button", "parent_id": 0, "path": "", "icon": "", "sort_order": 13, "description": "领取优惠券"},
+        {"name": "模拟选号", "code": "simulation:pick", "type": "menu", "parent_id": 0, "path": "", "icon": "🎲", "sort_order": 14, "description": "模拟选号单（只落 simulation_picks，不写 predictions）"},
     ]
 
     for perm_data in permissions:
@@ -471,7 +487,8 @@ def _init_roles_permissions(db):
 
     jingcai_manage = db.query(Permission).filter(Permission.code == "jingcai:manage").first()
     if jingcai_manage:
-        for code in ("match:jingcai_live", "match:jingcai_bf", "match:jingcai_bf_history", "match:jingcai_bf_summary", "jingcai:config"):
+        for code in ("match:jingcai_live", "match:jingcai_bf", "match:jingcai_bf_history", "match:jingcai_bf_summary", "jingcai:config",
+                     "match:jingcai_lq", "match:jingcai_lq_trade", "match:jingcai_lq_prediction"):
             child = db.query(Permission).filter(Permission.code == code).first()
             if child and child.parent_id != jingcai_manage.id:
                 child.parent_id = jingcai_manage.id
@@ -530,12 +547,21 @@ def _init_roles_permissions(db):
                 perm_map["jingcai:manage"],
                 perm_map["match:jingcai_bf"],
                 perm_map["match:jingcai_live"],
+                perm_map["match:jingcai_lq"],
+                perm_map["match:jingcai_lq_trade"],
+                perm_map["match:jingcai_lq_prediction"],
                 perm_map["league:manage"],
                 perm_map["league:view"],
                 perm_map["league:config"],
                 perm_map["risk:manage"],
                 perm_map["simulation:view"],
-                perm_map["profile:view"]
+                perm_map["profile:view"],
+                perm_map["push:manage"],
+                perm_map["expert:view"],
+                perm_map["news:view"],
+                perm_map["coupon:view"],
+                perm_map["coupon:claim"],
+                perm_map["simulation:pick"]
             ]
         },
         {
@@ -554,10 +580,19 @@ def _init_roles_permissions(db):
                 perm_map["jingcai:manage"],
                 perm_map["match:jingcai_bf"],
                 perm_map["match:jingcai_live"],
+                perm_map["match:jingcai_lq"],
+                perm_map["match:jingcai_lq_trade"],
+                perm_map["match:jingcai_lq_prediction"],
                 perm_map["league:view"],
                 perm_map["model:manage"],
                 perm_map["simulation:view"],
-                perm_map["profile:view"]
+                perm_map["profile:view"],
+                perm_map["push:manage"],
+                perm_map["expert:view"],
+                perm_map["news:view"],
+                perm_map["coupon:view"],
+                perm_map["coupon:claim"],
+                perm_map["simulation:pick"]
             ]
         },
         {
@@ -575,9 +610,18 @@ def _init_roles_permissions(db):
                 perm_map["jingcai:manage"],
                 perm_map["match:jingcai_bf"],
                 perm_map["match:jingcai_live"],
+                perm_map["match:jingcai_lq"],
+                perm_map["match:jingcai_lq_trade"],
+                perm_map["match:jingcai_lq_prediction"],
                 perm_map["league:view"],
                 perm_map["simulation:view"],
-                perm_map["profile:view"]
+                perm_map["profile:view"],
+                perm_map["push:manage"],
+                perm_map["expert:view"],
+                perm_map["news:view"],
+                perm_map["coupon:view"],
+                perm_map["coupon:claim"],
+                perm_map["simulation:pick"]
             ]
         }
     ]

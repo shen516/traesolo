@@ -79,7 +79,7 @@ def run_crawler_method(method_name: str, kwargs: dict = None) -> dict:
 
 def run_crawler_task(task_id: str, lock_token: str = None) -> dict:
     """同步执行定时任务并等待结束。任务表由本进程注册，不依赖调度线程是否在跑。"""
-    from services.scheduled_tasks import invoke_scheduled_task
+    from services.task_dispatcher import invoke_scheduled_task
 
     logger.info("Crawler job started: %s", task_id)
     return invoke_scheduled_task(task_id, lock_token=lock_token)

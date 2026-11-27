@@ -4,14 +4,14 @@ from datetime import date, timedelta
 from unittest.mock import MagicMock
 
 from services.real_crawler import RealMatchCrawler
-from services.scheduled_tasks import get_task_definitions
+from services.task_registry import get_task_definitions
 
 
 def test_crawl_jczq_bf_history_dates():
     crawler = RealMatchCrawler()
     called = []
 
-    def fake_url(url, date_str=None, extract_bf=False):
+    def fake_url(url, date_str=None, extract_bf=False, extract_hh=False, html_cache=None):
         called.append({"url": url, "date_str": date_str, "extract_bf": extract_bf})
         return []
 

@@ -304,9 +304,37 @@ def _enqueue_thread(kind: str, func, meta: Optional[dict] = None) -> dict:
     return {"mode": "thread", "job_id": job_id, "status": "started"}
 
 
+def queue_depths() -> Dict[str, int]:
+    """各队列积压任务数：RQ 用 queue.count；线程模式统计 started 任务；不可用时返回空。"""
+    if not _queue_enabled():
+        depths = {}
+        try:
+            running = sum(
+                1 for j in _mem_jobs.values() if j.get("status") == "started"
+            )
+            if running:
+                depths["thread"] = running
+        except Exception:
+            pass
+        return depths
+    depths = {}
+    for name in ("train", "crawl"):
+        try:
+            q = _get_queue(name)
+            if q is not None:
+                depths[name] = int(q.count)
+        except Exception as e:
+            logger.debug("queue depth %s failed: %s", name, e)
+    return depths
+
+
 def status() -> Dict[str, Any]:
+    depths = queue_depths()
+    pending = sum(depths.values()) if depths else 0
     return {
         "enabled": _queue_enabled(),
         "backend": "rq" if _queue_enabled() else "thread",
         "timeout_seconds": _timeout(),
+        "queue_depth": depths,
+        "pending_jobs": pending,
     }

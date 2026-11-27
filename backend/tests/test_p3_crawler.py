@@ -2,7 +2,7 @@
 
 from services.odds_snapshot_service import has_any_odds, maybe_snapshot_odds, odds_tuple_from_obj
 from services.real_team_crawler import PRIORITY_LEAGUES_DEFAULT, get_priority_leagues
-from services.scheduled_tasks import get_task_definitions
+from services.task_registry import get_task_definitions
 
 
 def test_priority_leagues_include_uel():

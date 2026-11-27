@@ -39,8 +39,13 @@ def _resolve_risk_league_ids(
 
 
 def _is_admin_user(user: User) -> bool:
+    """仅 super_admin 角色视为管理员（放行语义，用于跳过 followed 过滤）。
+
+    不再对 `admin` code 角色硬编码放行（与 user_has_any_permission 一致），
+    admin 须按权限表细粒度约束，修复管理员细粒度权限无效。
+    """
     roles = {r.get("code") for r in (getattr(user, "_session_roles", []) or []) if isinstance(r, dict)}
-    return "super_admin" in roles or "admin" in roles
+    return "super_admin" in roles
 
 
 def _list_alerts(

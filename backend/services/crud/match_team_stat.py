@@ -13,17 +13,30 @@ class MatchTeamStatService:
 
     @staticmethod
     def upsert_for_match(db: Session, match_id: str, rows: list) -> int:
-        """按 match_id+team_id 覆盖写入球队技术统计。"""
+        """按 match_id+team_id+source 覆盖写入球队技术统计。
+
+        按 source 区分：ESPN 与 500 双源行可并存，供交叉校验；
+        xG 训练侧球员行优先、球队行兜底，双行不影响结果。
+        """
         if not rows:
             return 0
         saved = 0
+        seen: set = set()
         for raw in rows:
             team_id = raw.get("team_id")
             if not team_id:
                 continue
+            source = (raw.get("source") or "unknown")[:20]
+            if (team_id, source) in seen:
+                continue  # 同调用内重复行（脏数据主客同队等），避免重复 INSERT 撞唯一键
+            seen.add((team_id, source))
             existing = (
                 db.query(MatchTeamStat)
-                .filter(MatchTeamStat.match_id == match_id, MatchTeamStat.team_id == team_id)
+                .filter(
+                    MatchTeamStat.match_id == match_id,
+                    MatchTeamStat.team_id == team_id,
+                    MatchTeamStat.source == source,
+                )
                 .first()
             )
             payload = {

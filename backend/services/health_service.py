@@ -39,11 +39,18 @@ def check_redis() -> Dict[str, Any]:
     info["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
     info["prediction_cache"] = prediction_cache.status()
     info["job_queue"] = job_queue.status()
+    # 队列深度依赖检查：积压超阈值时降级 degraded（可用环境变量覆盖）
+    if info.get("status") == "ok":
+        warn_depth = int(os.environ.get("TRAESOLO_QUEUE_DEPTH_WARN", "100"))
+        pending = info["job_queue"].get("pending_jobs")
+        if isinstance(pending, (int, float)) and pending > warn_depth:
+            info["status"] = "degraded"
+            info["queue_depth_warning"] = pending
     return info
 
 
 def check_scheduler() -> Dict[str, Any]:
-    from services.scheduler_service import scheduler
+    from services.scheduler import scheduler
 
     run_scheduler = os.environ.get("RUN_SCHEDULER", "1").lower() not in ("0", "false", "no")
     if not run_scheduler:

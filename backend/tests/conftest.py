@@ -38,6 +38,17 @@ def pytest_configure(config):
     _reset_force_password_flag()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _prepare_schema():
+    """持久化测试库跨次运行复用：建表 + 补齐新增列，避免旧结构导致列缺失。"""
+    import db.models  # noqa: F401  确保 metadata 已注册全部表
+    from db.database import Base, engine, ensure_schema
+
+    Base.metadata.create_all(bind=engine)
+    ensure_schema(force=True)
+    yield
+
+
 
 @pytest.fixture(scope="session")
 def client():

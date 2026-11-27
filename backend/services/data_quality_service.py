@@ -151,6 +151,82 @@ class DataQualityService:
             "finished_n": finished_n,
         }
 
+    def cross_source_consistency(self, db: Session, *, limit: int = 20000) -> dict:
+        """双源射门一致率（观测级交叉校验）。
+
+        对同时有 ESPN 球员行聚合与 500 技术统计行的场次，逐队比较
+        射门/射正，返回一致率与平均绝对差；无 500 数据时各项为 None。
+        xG 训练不受影响（球员行优先，500 行仅缺口兜底）。
+        注意：distinct 无排序，limit 需覆盖全部 500 行（回补后约 2.5k 场），
+        否则靠后插入的交叉校验采样可能被截断在窗口外、误报 compared=0。
+        """
+        from collections import defaultdict
+
+        from db.models import Match, MatchPlayerStat, MatchTeamStat
+
+        fenxi_mids = [
+            r[0]
+            for r in (
+                db.query(MatchTeamStat.match_id)
+                .filter(MatchTeamStat.source == "500_fenxi")
+                .distinct()
+                .limit(limit)
+                .all()
+            )
+        ]
+        empty = {
+            "compared_matches": 0,
+            "compared_teams": 0,
+            "shots_exact_pct": None,
+            "sot_exact_pct": None,
+            "avg_shots_diff": None,
+        }
+        if not fenxi_mids:
+            return empty
+        match_by_id = {m.id: m for m in db.query(Match).filter(Match.id.in_(fenxi_mids)).all()}
+        # ESPN 球员行聚合（team_id 为空按主客场推断）
+        espn = defaultdict(lambda: [0, 0])
+        for r in db.query(MatchPlayerStat).filter(
+            MatchPlayerStat.match_id.in_(fenxi_mids)
+        ).all():
+            m = match_by_id.get(r.match_id)
+            if not m:
+                continue
+            tid = r.team_id or (m.home_team_id if r.is_home else m.away_team_id)
+            if not tid:
+                continue
+            bucket = espn[(r.match_id, str(tid))]
+            bucket[0] += int(r.shots or 0)
+            bucket[1] += int(r.shots_on_target or 0)
+        compared = 0
+        shots_exact = 0
+        sot_exact = 0
+        diff_sum = 0
+        for r in (
+            db.query(MatchTeamStat)
+            .filter(
+                MatchTeamStat.match_id.in_(fenxi_mids),
+                MatchTeamStat.source == "500_fenxi",
+            )
+            .all()
+        ):
+            key = (r.match_id, str(r.team_id))
+            if key not in espn:
+                continue
+            p_shots, p_sot = espn[key]
+            f_shots, f_sot = int(r.shots or 0), int(r.shots_on_target or 0)
+            compared += 1
+            shots_exact += 1 if p_shots == f_shots else 0
+            sot_exact += 1 if p_sot == f_sot else 0
+            diff_sum += abs(p_shots - f_shots)
+        return {
+            "compared_matches": len(fenxi_mids),
+            "compared_teams": compared,
+            "shots_exact_pct": round(shots_exact / compared * 100, 1) if compared else None,
+            "sot_exact_pct": round(sot_exact / compared * 100, 1) if compared else None,
+            "avg_shots_diff": round(diff_sum / compared, 2) if compared else None,
+        }
+
     def summary(self, db: Session) -> dict:
         """KPI + 训练滞后 + 基础建议（不含分联赛表）。"""
         core = self._compute_totals_and_model(db)
@@ -196,6 +272,7 @@ class DataQualityService:
             "actions": actions,
             "quality_alerts": quality_alerts,
             "sla": sla_meta,
+            "cross_source": self.cross_source_consistency(db),
         }
 
     def by_league(

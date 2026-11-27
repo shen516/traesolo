@@ -180,7 +180,7 @@ def test_match_report_404(client: TestClient, auth_headers):
 
 
 def test_report_export_helpers_unit():
-    from services.match_report_export import render_txt, render_xlsx
+    from services.match_report_export import render_pdf, render_txt, render_xlsx
 
     payload = {
         "match_id": "M1",
@@ -208,3 +208,6 @@ def test_report_export_helpers_unit():
     assert "A vs B" in txt
     xlsx = render_xlsx(payload)
     assert len(xlsx) > 100
+    pdf = render_pdf(payload)
+    assert pdf.startswith(b"%PDF-")
+    assert len(pdf) > 1000

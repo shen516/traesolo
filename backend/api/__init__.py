@@ -24,6 +24,13 @@ from .subscription import router as subscription_router
 from .follows import router as follows_router
 from .health import router as health_router
 from .jingcai_trade import router as jingcai_trade_router
+from .jingcai_lq_trade import router as jingcai_lq_trade_router
+from .jclq_prediction import router as jclq_prediction_router
+from .push import router as push_router
+from .experts import router as experts_router
+from .news import router as news_router
+from .coupons import router as coupons_router
+from .simulation_pick import router as simulation_pick_router
 
 router.include_router(auth_router, prefix="/auth", tags=["Auth"])
 router.include_router(leagues_router, prefix="/leagues", tags=["Leagues"])
@@ -46,3 +53,10 @@ router.include_router(subscription_router, prefix="/subscription", tags=["Subscr
 router.include_router(follows_router, prefix="/follows", tags=["Follows"])
 router.include_router(health_router, tags=["Health"])
 router.include_router(jingcai_trade_router, prefix="/jingcai/trade", tags=["JingcaiTrade"])
+router.include_router(jingcai_lq_trade_router, prefix="/jingcai/lq-trade", tags=["JingcaiLqTrade"])
+router.include_router(jclq_prediction_router, prefix="/jingcai/lq-prediction", tags=["JingcaiLqPrediction"])
+router.include_router(push_router, prefix="/push", tags=["Push"])
+router.include_router(experts_router, prefix="/experts", tags=["Experts"])
+router.include_router(news_router, prefix="/news", tags=["News"])
+router.include_router(coupons_router, prefix="/coupons", tags=["Coupons"])
+router.include_router(simulation_pick_router, prefix="/simulation-picks", tags=["SimulationPicks"])

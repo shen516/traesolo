@@ -35,7 +35,7 @@ from init_db import init_database
 init_database()
 
 from api import router as api_router
-from services.scheduler_service import scheduler
+from services.scheduler import scheduler
 from services.crawler_service import crawler_service
 
 
@@ -90,7 +90,7 @@ def _startup():
         crawler_service._default_crawler = crawler_service._real_crawler
     logger.info("Real crawler ready")
 
-    from services.scheduled_tasks import register_all as register_scheduled_tasks
+    from services.task_registry import register_all as register_scheduled_tasks
 
     # 1. 注册所有任务的元信息（不启动，仅记录到内存注册表）
     #    后续 enable/disable 通过 API 触发或从 DB 恢复

@@ -1,4 +1,4 @@
-"""定时任务调度服务 - 状态持久化到数据库
+"""定时任务调度服务（纯调度引擎）——层2。
 
 设计：
 - 任务元信息（func、默认间隔、名称等）通过 register_task() 在应用启动时注册到内存。
@@ -6,6 +6,7 @@
 - 应用重启时调用 restore_from_db() 从数据库读取状态：
   - is_enabled=True 的任务自动恢复运行
   - is_enabled=False 的任务保持停止
+- 到点回调只入队不执行任务体；入队编排见 services/task_dispatcher.py。
 """
 import schedule
 import threading
@@ -94,7 +95,7 @@ class SchedulerService:
 
     def add_interval_task(self, task_id: str, func: Callable, interval_minutes: int):
         """启用间隔任务并持久化为 enabled=True"""
-        from services.scheduled_tasks import RETIRED_TASK_IDS
+        from services.task_registry import RETIRED_TASK_IDS
 
         if task_id in RETIRED_TASK_IDS:
             raise ValueError(f"Task '{task_id}' is retired and cannot be scheduled")
@@ -135,18 +136,12 @@ class SchedulerService:
         if task_id in self._tasks:
             schedule.clear(task_id)
             del self._tasks[task_id]
-            logger.info(f"Removed task: {task_id}")
         if persist:
-            # 保留 interval_minutes，只更新 is_enabled=False
-            current_interval = self._get_db_interval(task_id)
-            self._persist_status(task_id, is_enabled=False, interval_minutes=current_interval)
+            self._persist_status(task_id, is_enabled=False, interval_minutes=None)
 
     def restore_from_db(self):
-        """应用启动时从数据库恢复任务状态
-
-        遍历已注册的任务元信息，根据 scheduled_task_status 表中的 is_enabled 决定是否启动。
-        - 若表无记录：使用默认行为（按 register 时不启动，等待用户手动 enable）
-        - 若 is_enabled=True：用数据库记录的 interval 启动任务
+        """从数据库恢复任务状态：
+        - is_enabled=True 的任务自动恢复运行
         - 若 is_enabled=False：保持停止
         """
         if not self._registry:
@@ -279,42 +274,10 @@ class SchedulerService:
         return None
 
     def dispatch_task(self, task_id: str) -> str:
-        """到点或手动触发：只入队，不在调度线程里执行任务体。
+        """入队编排的薄委托，具体实现见 services/task_dispatcher.py。"""
+        from services.task_dispatcher import dispatch_task
 
-        返回 queued / busy / missing / error。
-        """
-        if task_id not in self._registry and task_id not in self._tasks:
-            return "missing"
-        from services.job_queue import enqueue_crawler
-        from services.task_run_lock import task_run_lock
-
-        if task_run_lock.is_locked(task_id):
-            logger.info("Task %s already in progress, skip dispatch", task_id)
-            return "busy"
-        token = task_run_lock.acquire(task_id)
-        if not token:
-            return "busy"
-        task_run_lock.write_status(task_id, {
-            "phase": "queued",
-            "in_progress": True,
-            "message": "已入队",
-        })
-        try:
-            queued = enqueue_crawler(task_id, lock_token=token)
-        except Exception:
-            logger.exception("Failed to enqueue scheduled task: %s", task_id)
-            task_run_lock.release(task_id, token)
-            return "error"
-        status = (queued or {}).get("status")
-        if status not in ("queued", "started"):
-            task_run_lock.release(task_id, token)
-            logger.error("Enqueue scheduled task %s rejected: %s", task_id, queued)
-            return "error"
-        logger.info(
-            "Dispatched task %s via %s job=%s",
-            task_id, queued.get("mode"), queued.get("job_id"),
-        )
-        return "queued"
+        return dispatch_task(task_id)
 
     def run_now(self, task_id: str) -> bool:
         """手动触发。已入队返回 True；未注册或正在执行返回 False。"""

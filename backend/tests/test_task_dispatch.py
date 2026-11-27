@@ -1,7 +1,7 @@
 """调度只入队，任务体在执行端同步跑完，同一 task_id 不叠跑。"""
 
-from services.scheduler_service import scheduler
-from services.scheduled_tasks import invoke_scheduled_task
+from services.scheduler import scheduler
+from services.task_dispatcher import invoke_scheduled_task
 from services.task_run_lock import task_run_lock
 
 

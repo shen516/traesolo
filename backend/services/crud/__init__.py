@@ -18,6 +18,10 @@ from services.crud.crawl_log import CrawlLogService
 from services.crud.player import PlayerService
 from services.crud.match_player_stat import MatchPlayerStatService
 from services.crud.match_team_stat import MatchTeamStatService
+from services.crud.expert import ExpertService
+from services.crud.news import NewsService
+from services.crud.coupon import CouponService
+from services.crud.simulation_pick import SimulationPickService
 
 __all__ = [
     "LeagueService",
@@ -38,4 +42,8 @@ __all__ = [
     "PlayerService",
     "MatchPlayerStatService",
     "MatchTeamStatService",
+    "ExpertService",
+    "NewsService",
+    "CouponService",
+    "SimulationPickService",
 ]

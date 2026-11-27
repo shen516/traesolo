@@ -3,7 +3,7 @@
 from datetime import date
 
 from services.live_jingcai_crawler import LiveJingcaiCrawler
-from services.scheduled_tasks import get_task_definitions
+from services.task_registry import get_task_definitions
 
 # 真实页面结构（抓取自 live.500.com/jczq.php，2026-10-28）
 # - 14 列：场次/赛事/轮次/时间/状态/主队/比分/客队/半场/胜负奖金/胜负/直播/分析/置顶

@@ -25,8 +25,8 @@ def main():
 
     try:
         from services.crawler_service import crawler_service
-        from services.scheduled_tasks import register_all
-        from services.scheduler_service import scheduler
+        from services.task_registry import register_all
+        from services.scheduler import scheduler
 
         register_all(scheduler, crawler_service, enable_defaults=False)
         print(f"Registered {len(scheduler._registry)} scheduled tasks (scheduler not started)")

@@ -6,6 +6,8 @@ import time as time_module
 from datetime import date, datetime, time, timedelta
 from typing import List, Dict, Optional, Tuple
 
+from sqlalchemy import distinct
+
 from db.database import SessionLocal
 from db.models import League, Team, Match, Player, Standing, TopScorer, CrawlLog
 from services.crud_service import (
@@ -247,7 +249,7 @@ class CrawlerService:
             if self._real_crawler:
                 skip_jingcai = False
                 try:
-                    from services.scheduler_service import scheduler
+                    from services.scheduler import scheduler
                     skip_jingcai = scheduler.is_task_enabled("jingcai_odds_crawl")
                 except Exception:
                     skip_jingcai = False
@@ -295,7 +297,15 @@ class CrawlerService:
             logger.error("crawl_all_leagues failed: %s", e)
             return results or [{'status': 'failed', 'error': str(e)}]
 
-    def _save_matches(self, raw_matches: List[Dict]) -> Tuple[int, int]:
+    def _save_matches(
+        self, raw_matches: List[Dict], update_only: bool = False
+    ) -> Tuple[int, int]:
+        """将采集结果落库（新的写入，已有的按 fixture_id 或规范 id 更新）。
+
+        update_only=True：历史回补模式，只更新库中已有场次的赔率，
+        不创建新比赛/球队/联赛（队伍不在库的场次自然跳过），也不写赔率快照
+        （历史页只有收盘价，补快照帧只会产生 captured_at 晚于开赛的无用帧）。
+        """
         from db.models import League, Match
         db = SessionLocal()
         saved_count = 0
@@ -329,11 +339,12 @@ class CrawlerService:
                             'match_date', 'match_time',
                             'half_score', 'match_no', 'source',
                         )}
-                        try:
-                            from services.odds_snapshot_service import maybe_snapshot_odds
-                            maybe_snapshot_odds(db, by_fid, odds_payload, source="500_trade")
-                        except Exception as e:
-                            logger.debug("odds snapshot failed for %s: %s", by_fid.id, e)
+                        if not update_only:
+                            try:
+                                from services.odds_snapshot_service import maybe_snapshot_odds
+                                maybe_snapshot_odds(db, by_fid, odds_payload, source="500_trade")
+                            except Exception as e:
+                                logger.debug("odds snapshot failed for %s: %s", by_fid.id, e)
                         changed = False
                         for key, val in odds_payload.items():
                             if val is None:
@@ -351,7 +362,11 @@ class CrawlerService:
                     logger.debug("Skip match %s: missing league_id", match_data.get('id'))
                     continue
 
-                if not self._ensure_jingcai_entities(db, match_data):
+                if update_only:
+                    # 回补模式：只更新已有场次，不建壳——联赛不在库直接跳过
+                    if not db.query(League.id).filter(League.id == league_id).first():
+                        continue
+                elif not self._ensure_jingcai_entities(db, match_data):
                     logger.debug(
                         "Skip match %s: cannot ensure league/teams league=%s",
                         match_data.get('id'), league_id,
@@ -410,11 +425,12 @@ class CrawlerService:
                 )
                 if existing:
                     changed = False
-                    try:
-                        from services.odds_snapshot_service import maybe_snapshot_odds
-                        maybe_snapshot_odds(db, existing, match_data_clean, source="500_trade")
-                    except Exception as e:
-                        logger.debug("odds snapshot failed for %s: %s", existing.id, e)
+                    if not update_only:
+                        try:
+                            from services.odds_snapshot_service import maybe_snapshot_odds
+                            maybe_snapshot_odds(db, existing, match_data_clean, source="500_trade")
+                        except Exception as e:
+                            logger.debug("odds snapshot failed for %s: %s", existing.id, e)
                     for key in [
                         'status', 'home_goals', 'away_goals', 'result', 'match_date', 'match_time',
                         'round_name', 'league_id', 'fixture_id', 'process_id', 'handicap', 'handicap_line',
@@ -441,6 +457,9 @@ class CrawlerService:
                         updated_count += 1
                     continue
 
+                if update_only:
+                    # 回补模式：库中无此场次则跳过（不新建）
+                    continue
                 MatchService.create(db, match_data_clean)
                 saved_count += 1
                 try:
@@ -600,6 +619,19 @@ class CrawlerService:
         start_time = datetime.now()
         is_history = int(days_back or 0) > 0 and int(days_ahead or 0) == 0
         log_name = "竞彩分析历史比分" if is_history else "竞彩比分"
+        # 互斥守卫：jingcai_trade_all_crawl 启用时由其双写覆盖本任务职责
+        # （matches 表 + OddsSnapshot），跳过重复抓取；历史回补模式（is_history）
+        # 由 jingcai_bf_history_crawl 的守卫单独控制，不受 trade_all 影响。
+        if not is_history:
+            from services.scheduler import scheduler
+            if scheduler.is_task_enabled("jingcai_trade_all_crawl"):
+                logger.info("jingcai_bf_crawl 由 jingcai_trade_all_crawl 双写覆盖，跳过")
+                return {
+                    "status": "skipped",
+                    "message": "由 jingcai_trade_all_crawl 双写覆盖，跳过",
+                    "found_count": 0,
+                    "saved_count": 0,
+                }
         if not self._real_crawler:
             return {"status": "failed", "error": "竞彩采集器未加载", "found_count": 0, "saved_count": 0}
         try:
@@ -662,6 +694,78 @@ class CrawlerService:
                 "duration_ms": duration_ms,
             }
 
+    def crawl_jingcai_odds_backfill_day(
+        self, day: date, crawl_type: str = "jczq_odds_backfill"
+    ) -> Dict:
+        """单销售日历史赔率回补（update-only，仅供学习研究分析）。
+
+        从 trade.500.com/jczq 历史页取该日期收盘 SP（比分页 + 胜平负页合并），
+        只更新库中已有场次的赔率，不新建比赛/球队/联赛、不写赔率快照。
+        历史页记录销售期最后 SP（开赛前已知，无前视），供市场赔率融合训练/回测。
+        """
+        start_time = datetime.now()
+        if not self._real_crawler:
+            return {"status": "failed", "error": "竞彩采集器未加载", "found_count": 0, "updated_count": 0}
+        ds = day.strftime('%Y-%m-%d')
+        try:
+            rc = self._real_crawler
+            bf_rows = rc._crawl_jczq_trade_url(
+                f"{rc.trade_url}?playid=271&g=2&date={ds}", ds, extract_bf=True
+            )
+            spf_rows = rc._crawl_jczq_trade_url(f"{rc.trade_url}?date={ds}", ds)
+            merged = rc._merge_spf_into_bf(bf_rows, spf_rows)
+            combined = [m for m in merged if m.get('odds_bf_json')]
+            nspf_count = sum(1 for m in combined if m.get('odds_nspf_win'))
+            saved, updated = self._save_matches(combined, update_only=True)
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            self._save_crawl_log(
+                crawl_type=crawl_type,
+                crawl_category="odds",
+                league_id=None,
+                league_name="竞彩历史赔率回补",
+                found_count=len(combined),
+                saved_count=saved,
+                updated_count=updated,
+                status="success",
+                crawled_data=json.dumps(
+                    {"source": "https://trade.500.com/jczq/?playid=271&g=2", "date": ds},
+                    ensure_ascii=False,
+                ),
+                started_at=start_time,
+                finished_at=end_time,
+                duration_ms=duration_ms,
+            )
+            return {
+                "status": "success",
+                "date": ds,
+                "found_count": len(combined),
+                "nspf_count": nspf_count,
+                "saved_count": saved,
+                "updated_count": updated,
+                "skipped_count": max(0, len(combined) - saved - updated),
+                "duration_ms": duration_ms,
+                "disclaimer": "仅供分析，不构成投注建议",
+            }
+        except Exception as e:
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            logger.error("crawl_jingcai_odds_backfill_day(%s) failed: %s", ds, e)
+            self._save_crawl_log(
+                crawl_type=crawl_type,
+                crawl_category="odds",
+                league_id=None,
+                league_name="竞彩历史赔率回补",
+                found_count=0,
+                saved_count=0,
+                status="failed",
+                error_message=str(e),
+                started_at=start_time,
+                finished_at=end_time,
+                duration_ms=duration_ms,
+            )
+            return {"status": "failed", "error": str(e), "date": ds, "found_count": 0, "duration_ms": duration_ms}
+
     def crawl_jingcai_hh_odds(self, days_ahead: int = 7, days_back: int = 0, crawl_type: str = "scheduled") -> Dict:
         """爬取 trade.500.com/jczq 半全场页（playid=272）9 项真实 SP 并入库。
 
@@ -670,6 +774,19 @@ class CrawlerService:
         start_time = datetime.now()
         is_history = int(days_back or 0) > 0 and int(days_ahead or 0) == 0
         log_name = "竞彩半全场" if not is_history else "竞彩半全场历史"
+        # 互斥守卫：jingcai_trade_all_crawl 启用时由其双写覆盖本任务职责
+        # （matches 表 + OddsSnapshot），跳过重复抓取；历史回补模式（is_history）
+        # 无对应双写覆盖，仍正常执行。
+        if not is_history:
+            from services.scheduler import scheduler
+            if scheduler.is_task_enabled("jingcai_trade_all_crawl"):
+                logger.info("jingcai_hh_crawl 由 jingcai_trade_all_crawl 双写覆盖，跳过")
+                return {
+                    "status": "skipped",
+                    "message": "由 jingcai_trade_all_crawl 双写覆盖，跳过",
+                    "found_count": 0,
+                    "saved_count": 0,
+                }
         if not self._real_crawler:
             return {"status": "failed", "error": "竞彩采集器未加载", "found_count": 0, "saved_count": 0}
         try:
@@ -732,6 +849,30 @@ class CrawlerService:
                 "duration_ms": duration_ms,
             }
 
+    def _jingcai_matches_double_write(
+        self, days_ahead: int = 0, days_back: int = 0,
+        html_cache: Optional[Dict[str, str]] = None,
+    ) -> Tuple[int, int, int, int]:
+        """双写辅助：复用 jingcai_bf_crawl / jingcai_hh_crawl 的同一落库路径。
+
+        走 real_crawler._crawl_jczq_bf / _crawl_jczq_hh → _save_matches，
+        写 matches 表赔率字段 + OddsSnapshot 快照。jingcai_trade_all_crawl /
+        jingcai_trade_history 启用时由本函数接管 bf/hh 职责，避免对同一批
+        trade.500.com 页面重复抓取（html_cache 复用已抓取的 271/272 页 HTML）。
+        返回 (bf_saved, bf_updated, hh_saved, hh_updated)；历史回补模式仅双写比分页。
+        """
+        if not self._real_crawler:
+            return (0, 0, 0, 0)
+        is_history = int(days_back or 0) > 0 and int(days_ahead or 0) == 0
+        rc = self._real_crawler
+        bf_raw = rc._crawl_jczq_bf(days_ahead=days_ahead, days_back=days_back, html_cache=html_cache)
+        bf_saved, bf_updated = self._save_matches(bf_raw)
+        if is_history:
+            return (bf_saved, bf_updated, 0, 0)
+        hh_raw = rc._crawl_jczq_hh(days_ahead=days_ahead, days_back=days_back, html_cache=html_cache)
+        hh_saved, hh_updated = self._save_matches(hh_raw)
+        return (bf_saved, bf_updated, hh_saved, hh_updated)
+
     def crawl_jingcai_trade_all(self, days_ahead: int = 7, crawl_type: str = "scheduled") -> Dict:
         """采集竞彩足球全玩法 SP（单关/胜平负让球/混合过关/比分/进球数/半全场）。
 
@@ -748,6 +889,20 @@ class CrawlerService:
             crawler = JingcaiTradeCrawler()
             rows = crawler.crawl(days_ahead=days_ahead)
             stats = upsert_crawl_result(db, rows)
+            # 双写：trade_all 抓取的 271/272 页与 jingcai_bf_crawl / jingcai_hh_crawl
+            # 完全同页，这里复用 bf/hh 的同一落库路径写 matches 表 + OddsSnapshot，
+            # 使 bf/hh 任务在 trade_all 启用时自动跳过（见各任务互斥守卫）。
+            try:
+                bf_s, bf_u, hh_s, hh_u = self._jingcai_matches_double_write(
+                    days_ahead=days_ahead, html_cache=crawler.page_html
+                )
+                mirror: Dict = {
+                    "matches_saved": bf_s + hh_s,
+                    "matches_updated": bf_u + hh_u,
+                }
+            except Exception as e:  # noqa: BLE001
+                logger.error("trade_all matches double-write failed: %s", e)
+                mirror = {"matches_error": str(e)}
             end_time = datetime.now()
             duration_ms = int((end_time - start_time).total_seconds() * 1000)
             self._save_crawl_log(
@@ -777,6 +932,8 @@ class CrawlerService:
                 "saved_count": stats.get("inserted", 0),
                 "updated_count": stats.get("updated", 0),
                 "duration_ms": duration_ms,
+                # 双写结果（matches 表 + OddsSnapshot，覆盖 bf/hh 任务职责）
+                **mirror,
                 "disclaimer": "仅供分析，不构成投注建议",
             }
         except Exception as e:
@@ -893,11 +1050,23 @@ class CrawlerService:
                 "duration_ms": duration_ms,
             }
 
-    def crawl_jingcai_bf_history(self, days_back: int = 30, crawl_type: str = "scheduled") -> Dict:
+    def crawl_jingcai_bf_history(self, days_back: int = 90, crawl_type: str = "scheduled") -> Dict:
         """回补「竞彩分析」历史比分列表：trade.500.com/jczq?playid=271 历史日期投注区 SP。
 
         仅向后回补（days_ahead=0），用于补齐历史比分列表数据（分析用，非投注建议）。
+        默认 90 天（历史上限曾为 30 天，2026-11 放宽）。
         """
+        # 互斥守卫：jingcai_trade_history 启用时由其双写覆盖本任务职责
+        # （271 比分页历史 → matches 表），跳过重复回补。
+        from services.scheduler import scheduler
+        if scheduler.is_task_enabled("jingcai_trade_history"):
+            logger.info("jingcai_bf_history_crawl 由 jingcai_trade_history 双写覆盖，跳过")
+            return {
+                "status": "skipped",
+                "message": "由 jingcai_trade_history 双写覆盖，跳过",
+                "found_count": 0,
+                "saved_count": 0,
+            }
         return self.crawl_jingcai_bf_odds(
             days_ahead=0,
             days_back=days_back,
@@ -921,6 +1090,20 @@ class CrawlerService:
             crawler = JingcaiTradeCrawler()
             rows = crawler.crawl(days_ahead=0, days_back=days)
             stats = upsert_crawl_result(db, rows)
+            # 双写：271 比分页历史与 jingcai_bf_history_crawl 完全同页，
+            # 复用与 crawl_jingcai_bf_history 相同的落库路径（_crawl_jczq_bf → _save_matches）
+            # 写 matches 表，使 bf_history 任务在 trade_history 启用时自动跳过。
+            try:
+                bf_s, bf_u, _, _ = self._jingcai_matches_double_write(
+                    days_ahead=0, days_back=days, html_cache=crawler.page_html
+                )
+                mirror: Dict = {
+                    "matches_saved": bf_s,
+                    "matches_updated": bf_u,
+                }
+            except Exception as e:  # noqa: BLE001
+                logger.error("trade_history matches double-write failed: %s", e)
+                mirror = {"matches_error": str(e)}
             end_time = datetime.now()
             duration_ms = int((end_time - start_time).total_seconds() * 1000)
             self._save_crawl_log(
@@ -951,6 +1134,8 @@ class CrawlerService:
                 "updated_count": stats.get("updated", 0),
                 "days_back": days,
                 "duration_ms": duration_ms,
+                # 双写结果（matches 表，覆盖 bf_history 任务职责）
+                **mirror,
                 "disclaimer": "仅供分析，不构成投注建议",
             }
         except Exception as e:
@@ -1018,6 +1203,461 @@ class CrawlerService:
             }
         finally:
             db.close()
+
+    def crawl_jclq_trade_all(self, days_ahead: int = 7, crawl_type: str = "scheduled") -> Dict:
+        """采集竞彩篮球全玩法 SP（单关/混合过关/胜负/让分胜负/大小分/胜分差）。
+
+        以 500 侧主键 process_id+process_date 落 jclq_match_odds 表（只读分析，非投注建议）。
+        混合过关页单页抓全，胜分差专页补齐。
+        """
+        start_time = datetime.now()
+        log_name = "竞篮全玩法"
+        try:
+            from .jclq_trade_crawler import JclqTradeCrawler
+            from .jclq_trade_service import upsert_crawl_result
+
+            db = SessionLocal()
+            crawler = JclqTradeCrawler()
+            rows = crawler.crawl(days_ahead=days_ahead)
+            stats = upsert_crawl_result(db, rows)
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            self._save_crawl_log(
+                crawl_type=crawl_type,
+                crawl_category="odds",
+                league_id=None,
+                league_name=log_name,
+                found_count=len(rows),
+                saved_count=stats.get("inserted", 0),
+                updated_count=stats.get("updated", 0),
+                status="success",
+                crawled_data=json.dumps(
+                    {
+                        "source": "https://trade.500.com/jclq/?playid=313&g=2",
+                        "days_ahead": days_ahead,
+                        "plays": ["dg", "sf", "rfsf", "dxf", "sfc", "hhgg"],
+                    },
+                    ensure_ascii=False,
+                ),
+                started_at=start_time,
+                finished_at=end_time,
+                duration_ms=duration_ms,
+            )
+            return {
+                "status": "success",
+                "found_count": len(rows),
+                "saved_count": stats.get("inserted", 0),
+                "updated_count": stats.get("updated", 0),
+                "duration_ms": duration_ms,
+                "disclaimer": "仅供分析，不构成投注建议",
+            }
+        except Exception as e:
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            logger.error("crawl_jclq_trade_all failed: %s", e)
+            self._save_crawl_log(
+                crawl_type=crawl_type,
+                crawl_category="odds",
+                league_id=None,
+                league_name=log_name,
+                found_count=0,
+                saved_count=0,
+                status="failed",
+                error_message=str(e),
+                started_at=start_time,
+                finished_at=end_time,
+                duration_ms=duration_ms,
+            )
+            return {
+                "status": "failed",
+                "error": str(e),
+                "found_count": 0,
+                "saved_count": 0,
+                "duration_ms": duration_ms,
+            }
+
+    def crawl_jclq_trade_poll(self, crawl_type: str = "scheduled") -> Dict:
+        """竞篮全玩法轻量轮询：临近开赛或已开赛/完赛缺赛果时才真正抓取。
+
+        低成本：先检查 DB 中是否有「值得刷新」的场次（距封盘/开赛 ≤60 分钟，
+        或已开赛/完赛但缺赛果），无则直接返回 skipped，避免高频抓取。
+        """
+        start_time = datetime.now()
+        log_name = "竞篮全玩法轮询"
+        try:
+            from .jclq_trade_crawler import JclqTradeCrawler
+            from .jclq_trade_service import (
+                refresh_trigger_required,
+                upsert_crawl_result,
+                detect_sp_changes,
+            )
+
+            db = SessionLocal()
+            if not refresh_trigger_required(db):
+                db.close()
+                return {
+                    "status": "skipped",
+                    "message": "无临近开赛或待回补赛果场次",
+                    "disclaimer": "仅供分析，不构成投注建议",
+                }
+
+            crawler = JclqTradeCrawler()
+            rows = crawler.crawl(days_ahead=7)
+            # SP 异动监测：先对比 DB 旧值再落库
+            sp = detect_sp_changes(db, rows)
+            stats = upsert_crawl_result(db, rows)
+            db.close()
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            self._save_crawl_log(
+                crawl_type=crawl_type,
+                crawl_category="odds",
+                league_id=None,
+                league_name=log_name,
+                found_count=len(rows),
+                saved_count=stats.get("inserted", 0),
+                updated_count=stats.get("updated", 0),
+                status="success",
+                crawled_data=json.dumps(
+                    {"source": "https://trade.500.com/jclq/?playid=313&g=2", "trigger": "near_kickoff_or_pending_result"},
+                    ensure_ascii=False,
+                ),
+                started_at=start_time,
+                finished_at=end_time,
+                duration_ms=duration_ms,
+            )
+            return {
+                "status": "success",
+                "found_count": len(rows),
+                "saved_count": stats.get("inserted", 0),
+                "updated_count": stats.get("updated", 0),
+                "sp_changed": sp.get("changed", 0),
+                "sp_alerts": sp.get("alerts", 0),
+                "sp_changes": sp.get("changes", [])[:50],
+                "duration_ms": duration_ms,
+                "disclaimer": "仅供分析，不构成投注建议",
+            }
+        except Exception as e:
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            logger.error("crawl_jclq_trade_poll failed: %s", e)
+            try:
+                self._save_crawl_log(
+                    crawl_type=crawl_type,
+                    crawl_category="odds",
+                    league_id=None,
+                    league_name=log_name,
+                    found_count=0,
+                    saved_count=0,
+                    status="failed",
+                    error_message=str(e),
+                    started_at=start_time,
+                    finished_at=end_time,
+                    duration_ms=duration_ms,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return {
+                "status": "failed",
+                "error": str(e),
+                "found_count": 0,
+                "saved_count": 0,
+                "duration_ms": duration_ms,
+            }
+
+    def crawl_jclq_trade_history(self, days_back: int = 30, crawl_type: str = "scheduled") -> Dict:
+        """历史数据回补：抓取近 days_back 个销售日的全玩法 SP 与赛果，回填 jclq_match_odds。
+
+        与 crawl_jclq_trade_all 不同：只向后回补（days_ahead=0），按历史日期逐日抓取
+        混合过关页与胜分差专页，用于补齐历史销售日数据并回写赛果（分析用，非投注建议）。
+        篮球源站仅约 7 天回溯，days_back 超过 7 时按 7 截断。
+        """
+        start_time = datetime.now()
+        log_name = "竞篮全玩法历史回补"
+        try:
+            from .jclq_trade_crawler import JclqTradeCrawler
+            from .jclq_trade_service import upsert_crawl_result
+
+            days = max(1, min(int(days_back or 7), 7))
+            db = SessionLocal()
+            crawler = JclqTradeCrawler()
+            rows = crawler.crawl(days_ahead=0, days_back=days)
+            stats = upsert_crawl_result(db, rows)
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            self._save_crawl_log(
+                crawl_type=crawl_type,
+                crawl_category="odds",
+                league_id=None,
+                league_name=log_name,
+                found_count=len(rows),
+                saved_count=stats.get("inserted", 0),
+                updated_count=stats.get("updated", 0),
+                status="success",
+                crawled_data=json.dumps(
+                    {
+                        "source": "https://trade.500.com/jclq/?playid=313&g=2",
+                        "days_back": days,
+                        "plays": ["dg", "sf", "rfsf", "dxf", "sfc", "hhgg"],
+                    },
+                    ensure_ascii=False,
+                ),
+                started_at=start_time,
+                finished_at=end_time,
+                duration_ms=duration_ms,
+            )
+            return {
+                "status": "success",
+                "found_count": len(rows),
+                "saved_count": stats.get("inserted", 0),
+                "updated_count": stats.get("updated", 0),
+                "days_back": days,
+                "duration_ms": duration_ms,
+                "disclaimer": "仅供分析，不构成投注建议",
+            }
+        except Exception as e:
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            logger.error("crawl_jclq_trade_history failed: %s", e)
+            self._save_crawl_log(
+                crawl_type=crawl_type,
+                crawl_category="odds",
+                league_id=None,
+                league_name=log_name,
+                found_count=0,
+                saved_count=0,
+                status="failed",
+                error_message=str(e),
+                started_at=start_time,
+                finished_at=end_time,
+                duration_ms=duration_ms,
+            )
+            return {
+                "status": "failed",
+                "error": str(e),
+                "found_count": 0,
+                "saved_count": 0,
+                "duration_ms": duration_ms,
+            }
+
+    def crawl_jclq_prediction(self, days_back: int = 7, crawl_type: str = "scheduled") -> Dict:
+        """竞彩篮球预测计算（市场赔率反推 + 历史赛果校准，全玩法概率）。
+
+        读取 jclq_match_odds 已入库赔率，对近 days_back 天（含在售）场次执行
+        predict_match → upsert_prediction 落 jclq_predictions 表。
+        只输出概率与建议方向（概率最大项），不构成投注建议。
+        """
+        start_time = datetime.now()
+        log_name = "竞篮预测计算"
+        try:
+            from .jclq_prediction_service import calculate_and_store
+
+            db = SessionLocal()
+            from db import models
+
+            cutoff = (date.today() - timedelta(days=max(0, int(days_back or 7)))).strftime("%Y-%m-%d")
+            recs = (
+                db.query(models.JclqMatchOdds)
+                .filter(models.JclqMatchOdds.process_date >= cutoff)
+                .order_by(models.JclqMatchOdds.process_date)
+                .all()
+            )
+            stats = calculate_and_store(db, recs)
+            db.close()
+
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            self._save_crawl_log(
+                crawl_type=crawl_type,
+                crawl_category="odds",
+                league_id=None,
+                league_name=log_name,
+                found_count=len(recs),
+                saved_count=stats.get("predicted", 0),
+                updated_count=0,
+                status="success",
+                crawled_data=json.dumps(
+                    {
+                        "source": "jclq_match_odds",
+                        "days_back": int(days_back or 7),
+                        "model_version": "lq_v2.0.0",
+                        "plays": ["sf", "rfsf", "dxf", "sfc"],
+                    },
+                    ensure_ascii=False,
+                ),
+                started_at=start_time,
+                finished_at=end_time,
+                duration_ms=duration_ms,
+            )
+            return {
+                "status": "success",
+                "found_count": len(recs),
+                "predicted_count": stats.get("predicted", 0),
+                "days_back": int(days_back or 7),
+                "duration_ms": duration_ms,
+                "disclaimer": "仅供分析，不构成投注建议",
+            }
+        except Exception as e:
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            logger.error("crawl_jclq_prediction failed: %s", e)
+            try:
+                self._save_crawl_log(
+                    crawl_type=crawl_type,
+                    crawl_category="odds",
+                    league_id=None,
+                    league_name=log_name,
+                    found_count=0,
+                    saved_count=0,
+                    status="failed",
+                    error_message=str(e),
+                    started_at=start_time,
+                    finished_at=end_time,
+                    duration_ms=duration_ms,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return {
+                "status": "failed",
+                "error": str(e),
+                "found_count": 0,
+                "saved_count": 0,
+                "duration_ms": duration_ms,
+            }
+
+    def crawl_jclq_team_stats(self, days_back: int = 7, crawl_type: str = "scheduled") -> Dict:
+        """竞彩篮球 P2 球队攻防统计采集（jclq_team_stats）。
+
+        对近 days_back 天已完赛（is_end）、有 fixture_id 且尚无统计行的场次，
+        从 odds.500.com/lq/shuju.php?id={fixture_id} 近期战绩表回补主客得失分
+        （source='500_fenxi'）。细分投篮/三分/罚球/篮板/助攻/失误源站受限，暂不采集。
+        幂等：已有统计的场次自动跳过。
+        """
+        start_time = datetime.now()
+        log_name = "竞篮P2攻防统计采集"
+        try:
+            from .jclq_team_stats_crawler import jclq_team_stats_crawler
+
+            db = SessionLocal()
+            from db import models
+
+            cutoff = (date.today() - timedelta(days=max(0, int(days_back or 7)))).strftime("%Y-%m-%d")
+            recs = (
+                db.query(models.JclqMatchOdds)
+                .filter(
+                    models.JclqMatchOdds.is_end.is_(True),
+                    models.JclqMatchOdds.fixture_id.isnot(None),
+                    models.JclqMatchOdds.home_team_id.isnot(None),
+                    models.JclqMatchOdds.away_team_id.isnot(None),
+                    models.JclqMatchOdds.process_date >= cutoff,
+                )
+                .order_by(models.JclqMatchOdds.process_date)
+                .all()
+            )
+            have_mids = {
+                r[0]
+                for r in db.query(distinct(models.JclqTeamStat.match_id_500)).all()
+            }
+            processed, saved_matches = 0, 0
+            for m in recs:
+                fid = str(m.fixture_id or "").strip()
+                if not fid or str(m.home_team_id or "") == str(m.away_team_id or ""):
+                    continue
+                if fid in have_mids:
+                    continue
+                rows = jclq_team_stats_crawler.crawl_for_match(
+                    fid, str(m.home_team_id or ""), str(m.away_team_id or ""),
+                    m.home_name or "", m.away_name or "",
+                )
+                processed += 1
+                if not rows:
+                    continue
+                for r in rows:
+                    existing = (
+                        db.query(models.JclqTeamStat)
+                        .filter_by(
+                            match_id_500=r["match_id_500"],
+                            team_id=r["team_id"],
+                            source=r["source"],
+                        )
+                        .first()
+                    )
+                    if existing:
+                        existing.points_for = r["points_for"]
+                        existing.points_against = r["points_against"]
+                    else:
+                        db.add(models.JclqTeamStat(
+                            match_id_500=r["match_id_500"],
+                            team_id=r["team_id"],
+                            is_home=r["is_home"],
+                            points_for=r["points_for"],
+                            points_against=r["points_against"],
+                            source=r["source"],
+                        ))
+                saved_matches += 1
+            db.commit()
+            db.close()
+
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            self._save_crawl_log(
+                crawl_type=crawl_type,
+                crawl_category="odds",
+                league_id=None,
+                league_name=log_name,
+                found_count=len(recs),
+                saved_count=saved_matches,
+                updated_count=0,
+                status="success",
+                crawled_data=json.dumps(
+                    {
+                        "source": "https://odds.500.com/lq/shuju.php?id={fixture_id}",
+                        "days_back": int(days_back or 7),
+                        "stat_type": "points_for/points_against",
+                        "detail_fields": "pending",
+                    },
+                    ensure_ascii=False,
+                ),
+                started_at=start_time,
+                finished_at=end_time,
+                duration_ms=duration_ms,
+            )
+            return {
+                "status": "success",
+                "found_count": len(recs),
+                "processed_count": processed,
+                "saved_count": saved_matches,
+                "days_back": int(days_back or 7),
+                "duration_ms": duration_ms,
+                "disclaimer": "仅供分析，不构成投注建议",
+            }
+        except Exception as e:
+            end_time = datetime.now()
+            duration_ms = int((end_time - start_time).total_seconds() * 1000)
+            logger.error("crawl_jclq_team_stats failed: %s", e)
+            try:
+                self._save_crawl_log(
+                    crawl_type=crawl_type,
+                    crawl_category="odds",
+                    league_id=None,
+                    league_name=log_name,
+                    found_count=0,
+                    saved_count=0,
+                    status="failed",
+                    error_message=str(e),
+                    started_at=start_time,
+                    finished_at=end_time,
+                    duration_ms=duration_ms,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            return {
+                "status": "failed",
+                "error": str(e),
+                "found_count": 0,
+                "saved_count": 0,
+                "duration_ms": duration_ms,
+            }
 
     def crawl_jingcai_scores(
         self,
@@ -3648,7 +4288,7 @@ class CrawlerService:
         """
         from services.real_team_crawler import get_priority_leagues
         from services.training_service import training_service
-        from services.scheduler_service import scheduler
+        from services.scheduler import scheduler
 
         start_time = datetime.now()
         logger.info("Starting priority fixture crawl + train (type: %s)", crawl_type)
@@ -4245,7 +4885,7 @@ class CrawlerService:
         }
 
     def _ensure_environment_schedule(self) -> Dict:
-        from services.scheduler_service import scheduler
+        from services.scheduler import scheduler
 
         try:
             tasks = scheduler.get_all_tasks() or {}
@@ -4715,6 +5355,367 @@ class CrawlerService:
                 self._p0_status["running"] = False
                 self._p0_status["finished_at"] = datetime.now().isoformat(timespec="seconds")
             self._persist_p0_status()
+
+    # ===== 内容模块数据生产（专家推荐/资讯/券模板，全部本库衍生） =====
+
+    def crawl_content_sync(self, crawl_type: str = "scheduled") -> Dict:
+        """内容模块数据生产：专家推荐 / 资讯 / 券模板种子。
+
+        不做外部抓取，仅从本库已有数据（jingcai_match_odds / jclq_match_odds /
+        experts 等表）衍生落 expert_recommendations / news_articles / coupons。
+        仅供学习研究与营销展示，不构成投注建议、不涉及真实投注。
+        三步各自 try/except 隔离，单步失败不拖垮整体，返回各步计数。
+        """
+        start_time = datetime.now()
+        log_name = "内容数据同步"
+        steps = {}
+        try:
+            steps["expert"] = self._content_sync_experts()
+        except Exception as e:  # noqa: BLE001
+            logger.error("content_sync step expert failed: %s", e)
+            steps["expert"] = {"saved_count": 0, "error": str(e)}
+        try:
+            steps["news"] = self._content_sync_news()
+        except Exception as e:  # noqa: BLE001
+            logger.error("content_sync step news failed: %s", e)
+            steps["news"] = {"saved_count": 0, "error": str(e)}
+        try:
+            steps["coupon"] = self._content_sync_coupons()
+        except Exception as e:  # noqa: BLE001
+            logger.error("content_sync step coupon failed: %s", e)
+            steps["coupon"] = {"saved_count": 0, "error": str(e)}
+
+        saved = sum((s or {}).get("saved_count", 0) for s in steps.values())
+        end_time = datetime.now()
+        duration_ms = int((end_time - start_time).total_seconds() * 1000)
+        self._save_crawl_log(
+            crawl_type=crawl_type,
+            crawl_category="content",
+            league_id=None,
+            league_name=log_name,
+            found_count=0,
+            saved_count=saved,
+            updated_count=0,
+            status="success",
+            crawled_data=json.dumps(steps, default=str, ensure_ascii=False),
+            started_at=start_time,
+            finished_at=end_time,
+            duration_ms=duration_ms,
+        )
+        return {
+            "status": "success",
+            "steps": steps,
+            "saved_count": saved,
+            "duration_ms": duration_ms,
+            "disclaimer": "仅供分析/营销展示，不构成投注建议",
+        }
+
+    def _content_sync_experts(self) -> Dict:
+        """步骤1：专家推荐衍生（expert_recommendations）。
+
+        对每个活跃专家按 specialty 取未开赛（is_end=False）、match_date>=今天、
+        odds_json 非空的候选场次，最多 3 场；pick 取赔率最低项并映射为可读文案，
+        confidence=1/最低赔（保留4位）。幂等：当日该 expert 对同 match 已存在则跳过。
+        """
+        from db import models
+
+        db = SessionLocal()
+        try:
+            experts = db.query(models.Expert).filter(models.Expert.is_active.is_(True)).all()
+            if not experts:
+                return {"found_count": 0, "saved_count": 0}
+
+            today = date.today()
+            today_start = datetime.combine(today, time.min)
+            # 当日已存在的 expert+match 组合，避免重复（幂等）
+            existing_today = {
+                (r.expert_id, r.match_id)
+                for r in db.query(
+                    models.ExpertRecommendation.expert_id,
+                    models.ExpertRecommendation.match_id,
+                )
+                .filter(models.ExpertRecommendation.created_at >= today_start)
+                .all()
+            }
+
+            created = 0
+            for expert in experts:
+                specialty = (expert.specialty or "football").lower()
+                if specialty == "basketball":
+                    rows = (
+                        db.query(models.JclqMatchOdds)
+                        .filter(
+                            models.JclqMatchOdds.is_end.is_(False),
+                            models.JclqMatchOdds.match_date >= today,
+                            models.JclqMatchOdds.odds_json.isnot(None),
+                        )
+                        .order_by(models.JclqMatchOdds.match_date)
+                        .limit(3)
+                        .all()
+                    )
+                    play = "sf"
+                else:
+                    rows = (
+                        db.query(models.JingcaiMatchOdds)
+                        .filter(
+                            models.JingcaiMatchOdds.is_end.is_(False),
+                            models.JingcaiMatchOdds.match_date >= today,
+                            models.JingcaiMatchOdds.odds_json.isnot(None),
+                        )
+                        .order_by(models.JingcaiMatchOdds.match_date)
+                        .limit(3)
+                        .all()
+                    )
+                    play = "spf"
+                for m in rows:
+                    pick_text, conf, lowest_sp = self._derive_pick(
+                        m.odds_json, play, specialty
+                    )
+                    if not pick_text:
+                        continue
+                    match_id = str(m.process_id or "") or str(m.fixture_id or "")
+                    if not match_id:
+                        continue
+                    if (expert.id, match_id) in existing_today:
+                        continue
+                    db.add(models.ExpertRecommendation(
+                        expert_id=expert.id,
+                        match_id=match_id,
+                        sport=specialty,
+                        match_desc=f"{m.home_name} vs {m.away_name}",
+                        league_name=m.league_name,
+                        home_team=m.home_name,
+                        away_team=m.away_name,
+                        match_time=m.match_time,
+                        pick=pick_text,
+                        confidence=conf,
+                        analysis=(
+                            f"「{m.home_name} vs {m.away_name}」{play}赔率中最低项"
+                            f"（{lowest_sp}）对应{pick_text}方向，概率估计 {conf}。"
+                            f"仅分析不构成投注建议。"
+                        ),
+                        status="pending",
+                    ))
+                    existing_today.add((expert.id, match_id))
+                    created += 1
+            db.commit()
+            return {"found_count": len(experts), "saved_count": created}
+        finally:
+            db.close()
+
+    def _content_sync_news(self) -> Dict:
+        """步骤2：资讯衍生（news_articles）。
+
+        「今日竞彩焦点」：在售未开赛可单关（kdg=True）场次，足球优先、不足补篮球，
+        取最多 6 场，组装 summary 与含赔率简表的 content，category=资讯。
+        「昨日赛果综述」：is_end=True 且 match_date=昨天的场次，汇总主胜/平/客胜，
+        category=数据。均按 title+published_at（当天）去重幂等，无数据跳过。
+        """
+        from db import models
+
+        db = SessionLocal()
+        try:
+            today = date.today()
+            published_at = datetime.combine(today, time.min)
+            created = 0
+
+            # ---- 今日竞彩焦点 ----
+            focus_rows = [
+                ("football", m)
+                for m in db.query(models.JingcaiMatchOdds)
+                .filter(
+                    models.JingcaiMatchOdds.is_end.is_(False),
+                    models.JingcaiMatchOdds.match_date >= today,
+                    models.JingcaiMatchOdds.kdg.is_(True),
+                    models.JingcaiMatchOdds.odds_json.isnot(None),
+                )
+                .order_by(models.JingcaiMatchOdds.match_date)
+                .limit(6)
+                .all()
+            ]
+            if len(focus_rows) < 6:
+                need = 6 - len(focus_rows)
+                focus_rows += [
+                    ("basketball", m)
+                    for m in db.query(models.JclqMatchOdds)
+                    .filter(
+                        models.JclqMatchOdds.is_end.is_(False),
+                        models.JclqMatchOdds.match_date >= today,
+                        models.JclqMatchOdds.kdg.is_(True),
+                        models.JclqMatchOdds.odds_json.isnot(None),
+                    )
+                    .order_by(models.JclqMatchOdds.match_date)
+                    .limit(need)
+                    .all()
+                ]
+            if focus_rows:
+                title_focus = f"今日竞彩焦点（{today.strftime('%Y-%m-%d')}）"
+                lines = []
+                for sport, m in focus_rows:
+                    play = "spf" if sport == "football" else "sf"
+                    pick_text, _conf, lowest_sp = self._derive_pick(
+                        m.odds_json, play, sport
+                    )
+                    sp_text = f"{pick_text}({lowest_sp})" if pick_text else "—"
+                    lines.append(
+                        f"{m.match_num or ''} {m.home_name} vs {m.away_name}"
+                        f"（{m.league_name or ''}，{m.match_time or ''}）"
+                        f"{play}:{sp_text}"
+                    )
+                summary_focus = "；".join(
+                    f"{m.home_name} vs {m.away_name}" for _, m in focus_rows
+                )
+                content_focus = (
+                    "今日竞彩可单关场次焦点：\n" + "\n".join(lines)
+                    + "\n仅分析不构成投注建议。"
+                )
+                if not self._news_exists(db, title_focus, published_at):
+                    db.add(models.NewsArticle(
+                        title=title_focus, summary=summary_focus,
+                        content=content_focus, category="资讯", author="量化分析",
+                        source="量化分析", tags="竞彩,焦点", is_published=True,
+                        published_at=published_at,
+                    ))
+                    created += 1
+
+            # ---- 昨日赛果综述 ----
+            yesterday = today - timedelta(days=1)
+            fb_finished = (
+                db.query(models.JingcaiMatchOdds)
+                .filter(
+                    models.JingcaiMatchOdds.is_end.is_(True),
+                    models.JingcaiMatchOdds.match_date == yesterday,
+                )
+                .all()
+            )
+            lq_finished = (
+                db.query(models.JclqMatchOdds)
+                .filter(
+                    models.JclqMatchOdds.is_end.is_(True),
+                    models.JclqMatchOdds.match_date == yesterday,
+                )
+                .all()
+            )
+            total_finished = len(fb_finished) + len(lq_finished)
+            if total_finished:
+                h = sum(1 for m in fb_finished if m.result == "H")
+                d = sum(1 for m in fb_finished if m.result == "D")
+                a = sum(1 for m in fb_finished if m.result == "A")
+                lq_h = sum(1 for m in lq_finished if m.result == "H")
+                lq_a = sum(1 for m in lq_finished if m.result == "A")
+                title_result = f"昨日赛果综述（{yesterday.strftime('%Y-%m-%d')}）"
+                summary_result = (
+                    f"{total_finished} 场完赛，主胜 {h + lq_h} 平 {d} 客胜 {a + lq_a}"
+                )
+                content_parts = [summary_result]
+                if fb_finished:
+                    content_parts.append("\n".join(
+                        f"{m.home_name} "
+                        f"{m.home_goals if m.home_goals is not None else '-'}:"
+                        f"{m.away_goals if m.away_goals is not None else '-'} {m.away_name}"
+                        for m in fb_finished
+                    ))
+                if lq_finished:
+                    content_parts.append("篮球：" + "\n".join(
+                        f"{m.home_name} "
+                        f"{m.home_goals if m.home_goals is not None else '-'}:"
+                        f"{m.away_goals if m.away_goals is not None else '-'} {m.away_name}"
+                        for m in lq_finished
+                    ))
+                content_result = (
+                    "\n".join(content_parts) + "\n仅数据分析，不构成投注建议。"
+                )
+                if not self._news_exists(db, title_result, published_at):
+                    db.add(models.NewsArticle(
+                        title=title_result, summary=summary_result,
+                        content=content_result, category="数据", author="量化分析",
+                        source="量化分析", tags="赛果,综述", is_published=True,
+                        published_at=published_at,
+                    ))
+                    created += 1
+
+            db.commit()
+            return {"found_count": total_finished, "saved_count": created}
+        finally:
+            db.close()
+
+    def _content_sync_coupons(self) -> Dict:
+        """步骤3：券模板种子（coupons）。表为空才插入默认模板，幂等。
+
+        仅营销展示，不涉及真实投注金额。
+        """
+        from db import models
+
+        db = SessionLocal()
+        try:
+            count = db.query(models.Coupon).count()
+            if count > 0:
+                return {"found_count": count, "saved_count": 0}
+            templates = [
+                ("新用户礼券", "新用户专享礼券，满 0 可用（仅营销展示，不涉及真实投注）",
+                 "amount", 5.0, 0.0, 30, 1000),
+                ("竞篮体验券", "竞篮体验专享券，满 50 可用（仅营销展示，不涉及真实投注）",
+                 "amount", 8.0, 50.0, 15, 500),
+                ("满减回馈券", "满减回馈券，满 100 可用（仅营销展示，不涉及真实投注）",
+                 "percent", 9.9, 100.0, 7, 300),
+            ]
+            for i, (title, desc, dtype, dval, min_amt, days, total) in enumerate(templates):
+                db.add(models.Coupon(
+                    title=title, description=desc, discount_type=dtype,
+                    discount_value=dval, min_amount=min_amt, valid_days=days,
+                    total_quantity=total, claimed_quantity=0, is_active=True,
+                    sort_order=i,
+                ))
+            db.commit()
+            return {"found_count": 0, "saved_count": len(templates)}
+        finally:
+            db.close()
+
+    @staticmethod
+    def _derive_pick(odds_json, play, specialty):
+        """从 odds_json 按 play 取赔率最低项，返回 (可读文案, 概率, 最低赔)。
+
+        足球 spf：3→主胜/1→平/0→客胜；篮球 sf：1→主胜/2→客胜。
+        概率=1/最低赔（保留4位）。数据缺失或解析失败返回 (None, None, None)。
+        """
+        try:
+            odds = json.loads(odds_json) if isinstance(odds_json, str) else {}
+        except Exception:  # noqa: BLE001
+            return None, None, None
+        play_odds = (odds or {}).get(play) or {}
+        if not isinstance(play_odds, dict) or not play_odds:
+            return None, None, None
+        try:
+            lowest_key = min(play_odds, key=lambda k: float(play_odds[k]))
+            lowest_sp = float(play_odds[lowest_key])
+        except Exception:  # noqa: BLE001
+            return None, None, None
+        if lowest_sp <= 1:
+            return None, None, None
+        if play == "spf":
+            label = {"3": "主胜", "1": "平", "0": "客胜"}.get(str(lowest_key))
+        elif play == "sf":
+            label = {"1": "主胜", "2": "客胜"}.get(str(lowest_key))
+        else:
+            label = None
+        if not label:
+            return None, None, None
+        return label, round(1.0 / lowest_sp, 4), lowest_sp
+
+    @staticmethod
+    def _news_exists(db, title, published_at):
+        """资讯幂等：按 title + 当天 published_at 去重。"""
+        from db import models
+
+        return (
+            db.query(models.NewsArticle)
+            .filter(
+                models.NewsArticle.title == title,
+                models.NewsArticle.published_at >= published_at,
+                models.NewsArticle.published_at < published_at + timedelta(days=1),
+            )
+            .first()
+        ) is not None
 
 
 crawler_service = CrawlerService()

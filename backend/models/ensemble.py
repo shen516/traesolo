@@ -10,7 +10,7 @@ from .xg_model import XGModel
 class EnsembleModel:
     """多模型加权融合预测引擎"""
 
-    WEIGHT_KEYS = ("elo", "poisson", "xg", "monte_carlo")
+    WEIGHT_KEYS = ("elo", "poisson", "xg", "monte_carlo", "market")
 
     def __init__(self, config_path=None):
         if config_path is None:
@@ -66,6 +66,16 @@ class EnsembleModel:
         if self.max_monte_carlo_weight < self.min_monte_carlo_weight:
             self.max_monte_carlo_weight = self.min_monte_carlo_weight
 
+        # 市场赔率第五路：去水市场概率融合（无赔率场自动回退四路）
+        mkt_cfg = ens_cfg.get("market_odds") or {}
+        self.market_odds_enabled = bool(mkt_cfg.get("enabled", True))
+        self.max_market_weight = float(mkt_cfg.get("max_weight", 0.40) or 0.40)
+        self.market_weight_options = [
+            float(x) for x in (
+                mkt_cfg.get("weight_options") or [0.0, 0.10, 0.20, 0.30, 0.40]
+            )
+        ]
+
         # 时间衰减
         td_cfg = ens_cfg.get("time_decay") or {}
         self.time_decay = {
@@ -86,14 +96,16 @@ class EnsembleModel:
             "poisson": float(raw.get("poisson", 0.30)),
             "xg": float(raw.get("xg", 0.22)),
             "monte_carlo": float(raw.get("monte_carlo", 0.18)),
+            "market": float(raw.get("market", 0.0)),
         })
 
-        # 全局 / 分联赛超参（主场优势、ELO K）
+        # 全局 / 分联赛超参（主场优势、ELO K、Dixon-Coles ρ）
         hp_cfg = ens_cfg.get("hyperparams") or {}
         self.global_hyperparams = {
             "elo_k": float(e_cfg.get("k_factor", 32)),
             "elo_home_advantage": float(e_cfg.get("home_advantage", 100)),
             "poisson_home_advantage": float(p_cfg.get("home_advantage", 1.15)),
+            "poisson_rho": float(p_cfg.get("rho", 0.0) or 0.0),
         }
         self.league_hyperparams = {}
         self.hyperparam_options = {
@@ -105,6 +117,9 @@ class EnsembleModel:
                 float(x) for x in (
                     hp_cfg.get("poisson_home_advantage_options") or [1.05, 1.10, 1.15, 1.20, 1.25]
                 )
+            ],
+            "poisson_rho": [
+                float(x) for x in (hp_cfg.get("poisson_rho_options") or [-0.15, -0.10, -0.05, 0.0])
             ],
         }
 
@@ -160,19 +175,30 @@ class EnsembleModel:
         poisson = max(0.0, float(weights.get("poisson", 0)))
         xg = max(0.0, float(weights.get("xg", 0)))
         mc = max(0.0, float(weights.get("monte_carlo", 0)))
+        market = max(0.0, float(weights.get("market", 0)))
         max_mc = float(getattr(self, "max_monte_carlo_weight", 0.28) or 0.28)
         min_mc = float(getattr(self, "min_monte_carlo_weight", 0.05) or 0.0)
+        max_mkt = float(getattr(self, "max_market_weight", 0.40) or 0.40)
+        if not getattr(self, "market_odds_enabled", True):
+            market = 0.0
+        if market > max_mkt:
+            poisson += market - max_mkt
+            market = max_mkt
         if mc > max_mc:
             poisson += mc - max_mc
             mc = max_mc
-        total = elo + poisson + xg + mc
+        total = elo + poisson + xg + mc + market
         if total <= 0:
-            return {"elo": 0.30, "poisson": 0.30, "xg": 0.22, "monte_carlo": 0.18}
+            return {
+                "elo": 0.30, "poisson": 0.30, "xg": 0.22,
+                "monte_carlo": 0.18, "market": 0.0,
+            }
         out = {
             "elo": elo / total,
             "poisson": poisson / total,
             "xg": xg / total,
             "monte_carlo": mc / total,
+            "market": market / total,
         }
         if out["monte_carlo"] < min_mc and min_mc > 0:
             deficit = min_mc - out["monte_carlo"]
@@ -271,6 +297,7 @@ class EnsembleModel:
                 "elo_k": float(base.get("elo_k", 32)),
                 "elo_home_advantage": float(base.get("elo_home_advantage", 100)),
                 "poisson_home_advantage": float(base.get("poisson_home_advantage", 1.15)),
+                "poisson_rho": float(base.get("poisson_rho", 0.0)),
             }
         return {
             "elo_k": float(raw.get("elo_k", base.get("elo_k", 32))),
@@ -280,6 +307,7 @@ class EnsembleModel:
             "poisson_home_advantage": float(
                 raw.get("poisson_home_advantage", base.get("poisson_home_advantage", 1.15))
             ),
+            "poisson_rho": float(raw.get("poisson_rho", base.get("poisson_rho", 0.0))),
         }
 
     def get_hyperparams_for_league(self, league_id) -> dict:
@@ -321,7 +349,7 @@ class EnsembleModel:
             return
         if "global" in payload or "by_league" in payload:
             global_w = payload.get("global") or {
-                k: payload[k] for k in ("elo", "poisson", "xg", "monte_carlo") if k in payload
+                k: payload[k] for k in ("elo", "poisson", "xg", "monte_carlo", "market") if k in payload
             }
             if global_w:
                 self.weights = self._normalize_weights(global_w)
@@ -334,7 +362,7 @@ class EnsembleModel:
                 if not isinstance(meta, dict):
                     continue
                 raw = meta.get("weights") if isinstance(meta.get("weights"), dict) else meta
-                if any(k in raw for k in ("elo", "poisson", "xg", "monte_carlo")):
+                if any(k in raw for k in ("elo", "poisson", "xg", "monte_carlo", "market")):
                     cleaned[str(lid)] = self._normalize_weights(raw)
                 if isinstance(meta.get("hyperparams"), dict):
                     cleaned_hp[str(lid)] = self._normalize_hyperparams(meta["hyperparams"])
@@ -361,6 +389,7 @@ class EnsembleModel:
                     "elo_k": round(float(hp.get("elo_k", 32)), 2),
                     "elo_home_advantage": round(float(hp.get("elo_home_advantage", 100)), 2),
                     "poisson_home_advantage": round(float(hp.get("poisson_home_advantage", 1.15)), 4),
+                    "poisson_rho": round(float(hp.get("poisson_rho", 0.0)), 4),
                 }
             for key in (
                 "validation_accuracy", "validation_matches", "train_matches",
@@ -375,11 +404,13 @@ class EnsembleModel:
             "poisson": round(self.weights.get("poisson", 0), 4),
             "xg": round(self.weights.get("xg", 0), 4),
             "monte_carlo": round(self.weights.get("monte_carlo", 0), 4),
+            "market": round(self.weights.get("market", 0), 4),
             "global": {k: round(v, 4) for k, v in self.weights.items()},
             "hyperparams": {
                 "elo_k": round(ghp["elo_k"], 2),
                 "elo_home_advantage": round(ghp["elo_home_advantage"], 2),
                 "poisson_home_advantage": round(ghp["poisson_home_advantage"], 4),
+                "poisson_rho": round(ghp["poisson_rho"], 4),
             },
             "by_league": by_league,
         }
@@ -388,13 +419,15 @@ class EnsembleModel:
                 elo_home=None, elo_away=None, league_avg=None, weights=None, league_id=None,
                 weather=None, temperature=None, pitch_condition=None,
                 lambda_override=None, xg_lambda_override=None,
-                poisson_home_advantage=None, simulations=None, seed=None,
-                max_goals=None, detailed_mc=False):
+                poisson_home_advantage=None, poisson_rho=None, simulations=None, seed=None,
+                max_goals=None, detailed_mc=False, market_probs=None):
         """
         完整预测流程:
         1. 泊松  2. ELO  3. xG  4. 蒙特卡洛  5. 加权融合（权重归一化）
         home_params / away_params: {attack, defense, xg_for?, xg_against?, league, name?}
         weights / league_id: 优先显式权重，否则按联赛权重，再回退全局。
+        market_probs: {home, draw, away} 市场赔率去水概率（第五路）；
+        未提供时市场权重按其余四路重归一（回退四路融合）。
         weather / temperature / pitch_condition: 环境修正（作用于 λ 路径）。
         模拟预测可选覆盖参数（默认 None 时行为与生产路径一致）：
         - lambda_override: {"home": x, "away": y} 显式泊松 λ（环境修正仍生效）
@@ -415,6 +448,7 @@ class EnsembleModel:
         poisson_ha = float(hp.get("poisson_home_advantage", self.home_advantage))
         if poisson_home_advantage is not None:
             poisson_ha = float(poisson_home_advantage)
+        rho_val = float(poisson_rho) if poisson_rho is not None else float(hp.get("poisson_rho", 0.0))
         elo_ha = float(hp.get("elo_home_advantage", self.elo.home_advantage))
 
         if lambda_override and (lambda_override.get("home") or lambda_override.get("away")):
@@ -443,7 +477,7 @@ class EnsembleModel:
         lambda_home = env_adjust["lambda_home"]
         lambda_away = env_adjust["lambda_away"]
 
-        poisson_result = self.poisson.predict(lambda_home, lambda_away)
+        poisson_result = self.poisson.predict(lambda_home, lambda_away, rho=rho_val)
 
         # 临时套用联赛级 xG 主场优势
         old_xg_ha = self.xg.home_advantage
@@ -472,7 +506,7 @@ class EnsembleModel:
             xg_lh_o = float(xg_lambda_override.get("home") or 0) or float(xg_result.get("lambda_home") or 0)
             xg_la_o = float(xg_lambda_override.get("away") or 0) or float(xg_result.get("lambda_away") or 0)
             if xg_lh_o > 0 and xg_la_o > 0:
-                rebuilt = self.poisson.predict(xg_lh_o, xg_la_o)
+                rebuilt = self.poisson.predict(xg_lh_o, xg_la_o, rho=rho_val)
                 rebuilt["lambda_home"] = xg_lh_o
                 rebuilt["lambda_away"] = xg_la_o
                 rebuilt["coverage"] = 1.0
@@ -483,7 +517,7 @@ class EnsembleModel:
             xg_lh = float(xg_result.get("lambda_home") or 0) * env_adjust["lambda_factor"]
             xg_la = float(xg_result.get("lambda_away") or 0) * env_adjust["lambda_factor"]
             if xg_lh > 0 or xg_la > 0:
-                adj = self.poisson.predict(xg_lh, xg_la)
+                adj = self.poisson.predict(xg_lh, xg_la, rho=rho_val)
                 adj["lambda_home"] = xg_lh
                 adj["lambda_away"] = xg_la
                 adj["coverage"] = xg_coverage
@@ -539,6 +573,27 @@ class EnsembleModel:
             if abs(raw_mc - w.get("monte_carlo", 0)) > 1e-6 and raw_mc > 0:
                 warnings.append("蒙特卡洛权重已按生产约束调整")
 
+        # 市场路：概率清洗；无市场概率时权重按四路重归一（回退）
+        mkt = None
+        if market_probs:
+            try:
+                mh = float(market_probs.get("home", 0) or 0)
+                md = float(market_probs.get("draw", 0) or 0)
+                ma = float(market_probs.get("away", 0) or 0)
+                if mh > 0 and md > 0 and ma > 0:
+                    ms = mh + md + ma
+                    mkt = {"home": mh / ms, "draw": md / ms, "away": ma / ms}
+            except Exception:
+                mkt = None
+        if mkt is None and w.get("market", 0) > 0:
+            w = self._normalize_weights({
+                "elo": w.get("elo", 0),
+                "poisson": w.get("poisson", 0),
+                "xg": w.get("xg", 0),
+                "monte_carlo": w.get("monte_carlo", 0),
+            })
+            warnings.append("无市场赔率，市场权重已按其余路径重归一")
+
         # 双方都无 xG 样本时，把 xg 权重并入泊松，避免先验噪声
         if xg_coverage <= 0 and w.get("xg", 0) > 0:
             w = self._normalize_weights({
@@ -546,26 +601,33 @@ class EnsembleModel:
                 "poisson": w.get("poisson", 0) + w.get("xg", 0),
                 "xg": 0,
                 "monte_carlo": w.get("monte_carlo", 0),
+                "market": w.get("market", 0),
             })
             warnings.append("xG 样本不足，已将 xG 权重并入泊松路径")
 
+        mkt_h = mkt["home"] if mkt else 0.0
+        mkt_d = mkt["draw"] if mkt else 0.0
+        mkt_a = mkt["away"] if mkt else 0.0
         final_home_win = (
             w["poisson"] * poisson_result["home_win_prob"]
             + w["elo"] * elo_result["home_win_prob"]
             + w["xg"] * xg_result["home_win_prob"]
             + w["monte_carlo"] * mc_result["home_win_prob"]
+            + w.get("market", 0) * mkt_h
         )
         final_away_win = (
             w["poisson"] * poisson_result["away_win_prob"]
             + w["elo"] * elo_result["away_win_prob"]
             + w["xg"] * xg_result["away_win_prob"]
             + w["monte_carlo"] * mc_result["away_win_prob"]
+            + w.get("market", 0) * mkt_a
         )
         final_draw = (
             w["poisson"] * poisson_result.get("draw_prob", 0)
             + w["elo"] * elo_result["draw_prob"]
             + w["xg"] * xg_result.get("draw_prob", 0)
             + w["monte_carlo"] * mc_result["draw_prob"]
+            + w.get("market", 0) * mkt_d
         )
         # 若泊松未显式给平局，用残差补齐后再归一
         if final_draw <= 0:
@@ -633,6 +695,7 @@ class EnsembleModel:
             poisson_alt_scores=poisson_result.get("alt_scores"),
             xg_main_score=xg_result.get("main_score"),
             mc_top_scores=mc_result.get("top_scores"),
+            market=mkt,
         )
         primary = scenario_block.get("primary_scenario") or SCENARIO_ENSEMBLE
         scenario_reason = scenario_block.get("scenario_reason") or ""
@@ -728,6 +791,7 @@ class EnsembleModel:
                 "elo_k": round(float(hp.get("elo_k", 32)), 2),
                 "elo_home_advantage": round(elo_ha, 2),
                 "poisson_home_advantage": round(poisson_ha, 4),
+                "poisson_rho": round(rho_val, 4),
             },
             "env_adjust": {
                 "weather": env_adjust.get("weather"),
@@ -771,6 +835,12 @@ class EnsembleModel:
                     "draw_prob": round(float(mc_result.get("draw_prob") or 0), 4),
                     "away_win_prob": round(float(mc_result.get("away_win_prob") or 0), 4),
                 },
+                "market": {
+                    "home_win_prob": round(mkt_h, 4),
+                    "draw_prob": round(mkt_d, 4),
+                    "away_win_prob": round(mkt_a, 4),
+                    "available": mkt is not None,
+                },
             },
             "warnings": warnings,
             "mc_detailed": mc_detailed,
@@ -803,6 +873,7 @@ class EnsembleModel:
             self.elo.set_rating(away_team_id, elo_away)
 
         weather = temperature = pitch_condition = None
+        market_probs = None
         if match_id:
             from services import MatchService
             match = MatchService.get_by_id(db, match_id)
@@ -810,6 +881,13 @@ class EnsembleModel:
                 weather = match.weather or None
                 temperature = match.temperature or None
                 pitch_condition = match.pitch_condition or None
+                # 市场路：赛前挂牌赔率去水（无则回退四路）
+                if getattr(self, "market_odds_enabled", True):
+                    try:
+                        from services.odds_analysis import market_probs_from_match
+                        market_probs = market_probs_from_match(match)
+                    except Exception:
+                        market_probs = None
                 # 缺环境时尝试即时补全（不阻塞预测）
                 if not weather or not pitch_condition:
                     try:
@@ -842,6 +920,7 @@ class EnsembleModel:
             weather=weather,
             temperature=temperature,
             pitch_condition=pitch_condition,
+            market_probs=market_probs,
         )
         if prior_meta:
             result["soft_priors"] = prior_meta
@@ -918,8 +997,8 @@ class EnsembleModel:
             "scorers_adj": round(scorers_adj, 4),
             "players_adj": round(players_adj, 4),
             "injury_adj": round(injury_adj, 4),
-            "home_injuries": home_inj,
-            "away_injuries": away_inj,
+            "home_injuries": round(home_inj, 1),
+            "away_injuries": round(away_inj, 1),
             "home_ppg": round(float(home_row.points or 0) / max(int(home_row.played), 1), 3) if home_row and home_row.played else None,
             "away_ppg": round(float(away_row.points or 0) / max(int(away_row.played), 1), 3) if away_row and away_row.played else None,
             "home_scorer_share": round(home_share, 3),
@@ -943,8 +1022,17 @@ class EnsembleModel:
 
     @staticmethod
     def _count_match_injuries(db, match_id, home_team_id, away_team_id):
-        """从伤停 RiskAlert 描述中解析主客队伤停人数。"""
-        home_n = away_n = 0
+        """从伤停 RiskAlert 描述中解析主客队伤停加权人数。
+
+        按 status 加权：Out/IR/Suspended=1.0, Doubtful/Questionable=0.5,
+        Day-To-Day=0.3, 其他=0.1。返回 (home_weighted, away_weighted)。
+        """
+        status_weight = {
+            "OUT": 1.0, "IR": 1.0, "SUSPENDED": 1.0,
+            "DOUBTFUL": 0.5, "QUESTIONABLE": 0.5,
+            "DAY TO DAY": 0.3, "DAY-TO-DAY": 0.3,
+        }
+        home_n = away_n = 0.0
         if not match_id:
             return home_n, away_n
         try:
@@ -962,21 +1050,30 @@ class EnsembleModel:
             if not alert or not alert.description:
                 return home_n, away_n
             text = alert.description
-            # 形如：伤停提示：主队 A(Out)、B(Out)；客队 无
+            # 形如：伤停提示：主队 A(Out)、B(Doubtful)；客队 无
             if "主队" in text and "客队" in text:
                 home_part = text.split("主队", 1)[1].split("客队", 1)[0]
                 away_part = text.split("客队", 1)[1]
             else:
                 home_part = away_part = text
-            def _count(part: str) -> int:
+            def _weighted(part: str) -> float:
                 part = (part or "").strip().rstrip("；;。 ")
                 if not part or part in ("无", "无；", "无。"):
-                    return 0
-                return len([p for p in part.replace("；", "、").split("、") if p.strip() and p.strip() != "无"])
-            home_n = _count(home_part)
-            away_n = _count(away_part)
+                    return 0.0
+                total = 0.0
+                for p in part.replace("；", "、").split("、"):
+                    p = p.strip()
+                    if not p or p == "无":
+                        continue
+                    status = ""
+                    if "(" in p and ")" in p:
+                        status = p[p.index("(") + 1:p.rindex(")")].strip().upper()
+                    total += status_weight.get(status, 0.1)
+                return total
+            home_n = _weighted(home_part)
+            away_n = _weighted(away_part)
         except Exception:
-            return 0, 0
+            return 0.0, 0.0
         return home_n, away_n
 
     def _apply_environment(self, lambda_home, lambda_away, *, weather=None,

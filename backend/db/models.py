@@ -2,10 +2,9 @@
 from sqlalchemy import (
     Column, String, Integer, BigInteger, DECIMAL, DATE, TIME, TEXT,
     TIMESTAMP, ForeignKey, UniqueConstraint, Index, Boolean,
-    Enum
+    Enum, Numeric
 )
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, declarative_base
 from datetime import datetime
 
 Base = declarative_base()
@@ -241,6 +240,8 @@ class MatchTeamStat(Base):
     shots_on_target = Column(Integer, default=0)
     possession = Column(DECIMAL(5, 2))
     corners = Column(Integer)
+    # 真实 xG（Understat datesData 写入；None=无真实 xG，调用方回退平坦先验）
+    xg = Column(DECIMAL(5, 3))
     source = Column(String(20), default='unknown')
     created_at = Column(TIMESTAMP, default=datetime.now)
     updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
@@ -251,7 +252,8 @@ class MatchTeamStat(Base):
     __table_args__ = (
         Index('idx_match_team_match', 'match_id'),
         Index('idx_match_team_team', 'team_id'),
-        UniqueConstraint('match_id', 'team_id', name='uq_match_team_stat'),
+        # 含 source：ESPN 与 500 双源行同场同队并存，供交叉校验（见迁移 003）
+        UniqueConstraint('match_id', 'team_id', 'source', name='uq_match_team_stat'),
     )
 
 
@@ -367,6 +369,188 @@ class JingcaiSpChange(Base):
         Index('idx_sp_change_process', 'process_id', 'process_date'),
         Index('idx_sp_change_detected', 'detected_at'),
         Index('idx_sp_change_alert', 'alert'),
+    )
+
+
+class JclqMatchOdds(Base):
+    """竞彩篮球当前在售玩法的赔率视图（500 trade.500.com/jclq 采集）。
+
+    与竞彩足球 jingcai_match_odds 平行：以 process_id + process_date 唯一，
+    各玩法 SP 存 JSON（键为 500 data-value，胜分差为 "01"-"06"/"11"-"16"）。
+    篮球让分与预设总分可带小数，用 Numeric 保存。仅供学习研究，不构成投注建议。
+    """
+    __tablename__ = 'jclq_match_odds'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    # 500 侧主键
+    process_id = Column(String(20), nullable=False)
+    process_date = Column(String(10), nullable=False)
+    # 场次信息
+    match_num = Column(String(20))          # 周五306
+    fixture_id = Column(String(30))
+    match_id_500 = Column(String(30))       # 500 的 matchid
+    home_team_id = Column(String(20))
+    away_team_id = Column(String(20))
+    league_name = Column(String(100))
+    league_rank = Column(String(30))
+    home_name = Column(String(100), nullable=False)
+    away_name = Column(String(100), nullable=False)
+    match_date = Column(DATE)
+    match_time = Column(String(10))
+    buy_end_time = Column(String(30))
+    is_end = Column(Boolean, default=False)
+    handicap = Column(Numeric(6, 1))        # 让分盘口（可带小数，负=主让）
+    preset_total = Column(Numeric(6, 1))    # 大小分预设总分（可带小数）
+    kdg = Column(Boolean, default=False)    # 是否可单关
+    # 各玩法单关/过关开关：{"sf":{"dg":true,"gg":true}, ...}
+    subactive_json = Column(TEXT)
+    # 各玩法 SP：{"sf":{"2":1.8,"1":2.1}, ...}；胜分差键 "01"-"06"/"11"-"16"
+    odds_json = Column(TEXT)
+    # 赛果（历史对照用）
+    home_goals = Column(Integer)
+    away_goals = Column(Integer)
+    result = Column(String(1))              # H/A
+    source = Column(String(20), default='500_trade_jclq')
+    captured_at = Column(TIMESTAMP, default=datetime.now, nullable=False)
+    updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint('process_id', 'process_date', name='uq_jclq_process'),
+        Index('idx_jclq_date', 'process_date'),
+        Index('idx_jclq_fixture', 'fixture_id'),
+    )
+
+
+class JclqSpChange(Base):
+    """竞篮 SP 异动记录（轮询时对比前后 odds_json 生成）。
+
+    记录单场某玩法某选项的赔率变化：old_sp → new_sp，供异动监测与告警。
+    仅供学习研究，不构成投注建议。
+    """
+    __tablename__ = 'jclq_sp_change'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    process_id = Column(String(20), nullable=False)
+    process_date = Column(String(10), nullable=False)
+    match_num = Column(String(20))
+    home_name = Column(String(100))
+    away_name = Column(String(100))
+    league_name = Column(String(100))
+    play = Column(String(10), nullable=False)      # sf/rfsf/dxf/sfc
+    option = Column(String(10), nullable=False)    # 选项值，如 sf "1"/"2"、sfc "01"-"16"
+    old_sp = Column(DECIMAL(10, 3))
+    new_sp = Column(DECIMAL(10, 3))
+    change_pct = Column(DECIMAL(10, 4))            # (new-old)/old
+    change_type = Column(String(10), default='normal')  # normal | spike
+    alert = Column(Boolean, default=False)         # 是否触发阈值告警
+    threshold = Column(DECIMAL(10, 4))             # 触发时的阈值
+    detected_at = Column(TIMESTAMP, default=datetime.now, nullable=False)
+
+    __table_args__ = (
+        Index('idx_jclq_sp_change_process', 'process_id', 'process_date'),
+        Index('idx_jclq_sp_change_detected', 'detected_at'),
+        Index('idx_jclq_sp_change_alert', 'alert'),
+    )
+
+
+class JclqPrediction(Base):
+    """竞彩篮球预测结果（市场赔率反推 + 历史赛果校准）。
+
+    与足球 match_predictions 平行：以 process_id + process_date 唯一关联竞篮场次。
+    输出全玩法（胜负/让分胜负/大小分/胜分差）概率与建议方向（概率取最大项）。
+    仅存概率，不构成投注建议，不提供投注金额/期望值。仅供学习研究。
+    """
+    __tablename__ = 'jclq_predictions'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    process_id = Column(String(20), nullable=False)
+    process_date = Column(String(10), nullable=False)
+    # 场次冗余（便于列表展示，避免每次 join jclq_match_odds）
+    match_num = Column(String(20))
+    league_name = Column(String(100))
+    home_name = Column(String(100))
+    away_name = Column(String(100))
+    match_date = Column(DATE)
+    match_time = Column(String(10))
+    handicap = Column(Numeric(6, 1))
+    preset_total = Column(Numeric(6, 1))
+    is_end = Column(Boolean, default=False)
+
+    # 建模方法说明与模型标识
+    model_version = Column(String(20), default='lq_v1.0.0')
+    method = Column(String(30), default='market_calibrated')  # market_calibrated
+
+    # 胜负（无平）：主胜/客胜
+    home_win_prob = Column(DECIMAL(6, 4))
+    away_win_prob = Column(DECIMAL(6, 4))
+    # 让分胜负：让分主胜/让分客胜
+    handicap_home_prob = Column(DECIMAL(6, 4))
+    handicap_away_prob = Column(DECIMAL(6, 4))
+    # 大小分：大/小
+    over_prob = Column(DECIMAL(6, 4))
+    under_prob = Column(DECIMAL(6, 4))
+    # 胜分差：主胜各档（01-06）与客胜各档（11-16）概率，JSON 数组（按档位顺序）
+    score_diff_json = Column(TEXT)
+    # 各玩法建议方向（取概率最大项；纯展示方向）
+    pick_sf = Column(String(1))         # H/A
+    pick_rfsf = Column(String(1))       # H/A
+    pick_dxf = Column(String(1))        # O/U
+    pick_sfc = Column(String(2))        # 01-06 / 11-16
+    # 校准统计
+    sample_size = Column(Integer)       # 历史赛果校准样本量
+    calibration_note = Column(String(200))
+    meta_json = Column(TEXT)            # 去水方法/权重等扩展
+    created_at = Column(TIMESTAMP, default=datetime.now)
+    updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint('process_id', 'process_date', name='uq_jclq_prediction'),
+        Index('idx_jclq_prediction_date', 'process_date'),
+        Index('idx_jclq_prediction_ended', 'is_end'),
+    )
+
+
+class JclqTeamStat(Base):
+    """竞彩篮球队攻防统计（P2 第二统计源，500 fenxi 页面）。
+
+    与足球 match_team_stats 平行：以 (match_id_500, team_id, source) 唯一，
+    source 区分数据源（如 '500_fenxi'），支持双源对照。
+    字段为篮球技术统计：主客得失分/投篮/三分/罚球/篮板/助攻/失误。
+    仅用于攻防强度校准（后端计算），不构成投注建议。仅供学习研究。
+    """
+    __tablename__ = 'jclq_team_stats'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    match_id_500 = Column(String(20), nullable=False)   # 500 场次标识（fixture_id）
+    team_id = Column(String(20), nullable=False)        # 球队标识（500 队 ID）
+    is_home = Column(Boolean, nullable=False)
+    # 得分/失分（主客视角：该队得分与失分）
+    points_for = Column(Integer, default=0)
+    points_against = Column(Integer, default=0)
+    # 投篮
+    fg_made = Column(Integer)
+    fg_attempted = Column(Integer)
+    fg_pct = Column(DECIMAL(5, 3))
+    # 三分
+    tp_made = Column(Integer)
+    tp_attempted = Column(Integer)
+    tp_pct = Column(DECIMAL(5, 3))
+    # 罚球
+    ft_made = Column(Integer)
+    ft_attempted = Column(Integer)
+    ft_pct = Column(DECIMAL(5, 3))
+    # 篮板 / 助攻 / 失误
+    rebounds = Column(Integer)
+    assists = Column(Integer)
+    turnovers = Column(Integer)
+    source = Column(String(20), default='500_fenxi')
+    created_at = Column(TIMESTAMP, default=datetime.now)
+    updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint('match_id_500', 'team_id', 'source', name='uq_jclq_team_stat'),
+        Index('idx_jclq_team_stat_team', 'team_id'),
+        Index('idx_jclq_team_stat_match', 'match_id_500'),
     )
 
 
@@ -608,6 +792,8 @@ class UserPreference(Base):
     follow_include_children = Column(Boolean, default=False)
     theme = Column(String(20), default='dark')
     language = Column(String(20), default='zh-CN')
+    quiet_hours_start = Column(String(5), nullable=True)   # "HH:MM" 免打扰开始
+    quiet_hours_end = Column(String(5), nullable=True)     # "HH:MM" 免打扰结束
     created_at = Column(TIMESTAMP, default=datetime.now)
     updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
 
@@ -852,3 +1038,211 @@ class UserRole(Base):
     user_id = Column(Integer, ForeignKey('users.id'), primary_key=True)
     role_id = Column(Integer, ForeignKey('roles.id'), primary_key=True)
     created_at = Column(TIMESTAMP, default=datetime.now)
+
+
+class PushDevice(Base):
+    """推送设备注册表"""
+    __tablename__ = 'push_devices'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    fcm_token = Column(String(255), nullable=False)
+    platform = Column(String(20), nullable=False)          # android / ios / web
+    app_version = Column(String(50), nullable=True)
+    is_active = Column(Boolean, default=True)
+    last_seen_at = Column(TIMESTAMP, nullable=True)
+    created_at = Column(TIMESTAMP, default=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint('user_id', 'fcm_token', name='uq_push_device_user_token'),
+        Index('idx_push_device_user', 'user_id'),
+    )
+
+
+class PushSubscription(Base):
+    """推送订阅表（用户订阅哪些类型的推送）"""
+    __tablename__ = 'push_subscriptions'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    sub_type = Column(String(30), nullable=False)           # kickoff_reminder / score_update / match_finish / data_refresh
+    league_id = Column(String(20), ForeignKey('leagues.id'), nullable=True)  # None=全部关注联赛
+    match_id = Column(String(50), ForeignKey('matches.id'), nullable=True)   # 单场订阅（优先级高于 league_id）
+    advance_minutes = Column(Integer, default=30)           # 赛前提醒提前分钟数
+    is_active = Column(Boolean, default=True)
+    created_at = Column(TIMESTAMP, default=datetime.now)
+    updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint('user_id', 'sub_type', 'league_id', name='uq_push_sub_user_type_league'),
+        Index('idx_push_sub_user', 'user_id'),
+    )
+
+
+class PushHistory(Base):
+    """推送发送历史表"""
+    __tablename__ = 'push_histories'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    device_id = Column(Integer, ForeignKey('push_devices.id'), nullable=True)
+    sub_type = Column(String(30), nullable=False)
+    title = Column(String(200), nullable=False)
+    body = Column(TEXT, nullable=True)
+    match_id = Column(String(50), ForeignKey('matches.id'), nullable=True)
+    status = Column(String(20), default='pending')          # pending / sent / failed / skipped
+    error_msg = Column(TEXT, nullable=True)
+    sent_at = Column(TIMESTAMP, nullable=True)
+    read_at = Column(TIMESTAMP, nullable=True)              # 客户端点击通知后上报
+    created_at = Column(TIMESTAMP, default=datetime.now)
+
+    __table_args__ = (
+        Index('idx_push_history_user', 'user_id'),
+        Index('idx_push_history_match', 'match_id'),
+        Index('idx_push_history_created', 'created_at'),
+    )
+
+
+class Expert(Base):
+    """专家（推荐/连中榜）——内容模块，仅供学习研究展示，不构成投注建议。"""
+    __tablename__ = 'experts'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(100), nullable=False)
+    nickname = Column(String(100), nullable=True)
+    avatar = Column(String(500), nullable=True)          # 头像 URL/emoji
+    specialty = Column(String(30), default='football')    # football / basketball
+    description = Column(TEXT, nullable=True)
+    streak = Column(Integer, default=0)                   # 连中数
+    total_picks = Column(Integer, default=0)
+    hit_rate = Column(DECIMAL(6, 4), nullable=True)       # 历史命中率
+    is_active = Column(Boolean, default=True)
+    sort_order = Column(Integer, default=0)
+    created_at = Column(TIMESTAMP, default=datetime.now)
+
+    __table_args__ = (
+        Index('idx_expert_specialty', 'specialty'),
+        Index('idx_expert_active', 'is_active'),
+    )
+
+
+class ExpertRecommendation(Base):
+    """专家推荐单——关联场次（冗余描述，不强依赖 matches 外键），仅供学习研究。"""
+    __tablename__ = 'expert_recommendations'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    expert_id = Column(Integer, ForeignKey('experts.id'), nullable=False)
+    match_id = Column(String(50), nullable=True)          # 关联赛事 id（足球 matches / 竞篮场次）
+    sport = Column(String(30), default='football')        # football / basketball
+    match_desc = Column(String(200), nullable=True)       # 场次描述（如「主队 vs 客队」）
+    league_name = Column(String(100), nullable=True)
+    home_team = Column(String(100), nullable=True)
+    away_team = Column(String(100), nullable=True)
+    match_time = Column(String(30), nullable=True)
+    pick = Column(String(30), nullable=True)              # 推荐方向（纯展示，不引导投注）
+    confidence = Column(DECIMAL(6, 4), nullable=True)
+    analysis = Column(TEXT, nullable=True)
+    status = Column(String(20), default='pending')        # pending / hit / miss / void
+    created_at = Column(TIMESTAMP, default=datetime.now)
+    updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
+
+    __table_args__ = (
+        Index('idx_expert_rec_expert', 'expert_id'),
+        Index('idx_expert_rec_sport', 'sport'),
+        Index('idx_expert_rec_created', 'created_at'),
+    )
+
+
+class NewsArticle(Base):
+    """资讯文章（CMS 式）——仅展示官方信息/分析，不构成投注建议。"""
+    __tablename__ = 'news_articles'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    title = Column(String(200), nullable=False)
+    summary = Column(String(500), nullable=True)
+    content = Column(TEXT, nullable=True)
+    category = Column(String(30), default='资讯')          # 资讯 / 分析 / 数据 / 公告
+    cover_image = Column(String(500), nullable=True)
+    author = Column(String(100), nullable=True)
+    source = Column(String(100), nullable=True)
+    tags = Column(String(200), nullable=True)              # 逗号分隔标签
+    view_count = Column(Integer, default=0)
+    is_published = Column(Boolean, default=True)
+    published_at = Column(TIMESTAMP, nullable=True)
+    created_at = Column(TIMESTAMP, default=datetime.now)
+    updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
+
+    __table_args__ = (
+        Index('idx_news_category', 'category'),
+        Index('idx_news_published', 'is_published', 'published_at'),
+    )
+
+
+class Coupon(Base):
+    """优惠券模板——用户可领取，仅供营销展示，不涉及投注金额。"""
+    __tablename__ = 'coupons'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    title = Column(String(100), nullable=False)
+    description = Column(String(500), nullable=True)
+    discount_type = Column(String(20), default='amount')   # amount / percent
+    discount_value = Column(DECIMAL(10, 2), nullable=False)
+    min_amount = Column(DECIMAL(10, 2), default=0)         # 满减门槛
+    valid_days = Column(Integer, default=30)
+    total_quantity = Column(Integer, default=0)
+    claimed_quantity = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True)
+    sort_order = Column(Integer, default=0)
+    expires_at = Column(TIMESTAMP, nullable=True)
+    created_at = Column(TIMESTAMP, default=datetime.now)
+
+    __table_args__ = (
+        Index('idx_coupon_active', 'is_active'),
+    )
+
+
+class UserCoupon(Base):
+    """用户已领券——领取记录与核销状态。"""
+    __tablename__ = 'user_coupons'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    coupon_id = Column(Integer, ForeignKey('coupons.id'), nullable=False)
+    status = Column(String(20), default='unused')          # unused / used / expired
+    claimed_at = Column(TIMESTAMP, default=datetime.now)
+    used_at = Column(TIMESTAMP, nullable=True)
+    expires_at = Column(TIMESTAMP, nullable=True)
+    created_at = Column(TIMESTAMP, default=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint('user_id', 'coupon_id', name='uq_user_coupon'),
+        Index('idx_user_coupon_user', 'user_id'),
+        Index('idx_user_coupon_status', 'status'),
+    )
+
+
+class SimulationPick(Base):
+    """用户模拟选号单——复用模拟预测结果，只落此表，绝不写 predictions 表。"""
+    __tablename__ = 'simulation_picks'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    match_id = Column(String(50), nullable=True)
+    sport = Column(String(30), default='football')         # football / basketball
+    match_desc = Column(String(200), nullable=True)
+    league_name = Column(String(100), nullable=True)
+    home_team = Column(String(100), nullable=True)
+    away_team = Column(String(100), nullable=True)
+    match_time = Column(String(30), nullable=True)
+    pick = Column(String(30), nullable=True)               # 用户所选方向
+    confidence = Column(DECIMAL(6, 4), nullable=True)      # 模拟预测置信度
+    odds = Column(DECIMAL(10, 3), nullable=True)           # 参考赔率（展示）
+    status = Column(String(20), default='pending')         # pending / hit / miss / void
+    note = Column(String(200), nullable=True)              # 仅供分析研究，不构成投注建议
+    created_at = Column(TIMESTAMP, default=datetime.now)
+    updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
+
+    __table_args__ = (
+        Index('idx_sim_pick_user', 'user_id'),
+        Index('idx_sim_pick_created', 'created_at'),
+    )

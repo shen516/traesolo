@@ -668,12 +668,12 @@ async def get_match_odds_snapshots(
 @router.get("/{match_id}/report", dependencies=[RequireMatchRead])
 async def export_match_report(
     match_id: str,
-    fmt: Literal["txt", "xlsx"] = Query("txt", description="导出格式"),
+    fmt: Literal["txt", "xlsx", "pdf"] = Query("txt", description="导出格式"),
     db: Session = Depends(get_db),
 ):
-    """赛事分析报告导出（TXT / Excel）。仅供学习研究，不构成投注建议。"""
+    """赛事分析报告导出（TXT / Excel / PDF）。仅供学习研究，不构成投注建议。"""
     from fastapi.responses import Response
-    from services.match_report_export import build_report_payload, render_txt, render_xlsx
+    from services.match_report_export import build_report_payload, render_pdf, render_txt, render_xlsx
 
     try:
         payload = build_report_payload(db, match_id)
@@ -687,6 +687,15 @@ async def export_match_report(
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={
                 "Content-Disposition": f'attachment; filename="match-report-{match_id}.xlsx"'
+            },
+        )
+    if fmt == "pdf":
+        data = render_pdf(payload)
+        return Response(
+            content=data,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="match-report-{match_id}.pdf"'
             },
         )
     data = render_txt(payload)
