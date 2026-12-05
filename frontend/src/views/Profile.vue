@@ -362,7 +362,7 @@ const subscriptionTagClass = computed(() => {
 })
 
 const tierDesc = computed(() => {
-  return { free: '基础胜平负预测', pro: '完整预测与竞彩比分', flagship: '全部高级分析功能' }[subscription.value.tier] || ''
+  return { free: '基础胜平负预测', pro: '完整预测与体育竞彩比分', flagship: '全部高级分析功能' }[subscription.value.tier] || ''
 })
 
 const remainingDaysText = computed(() => {

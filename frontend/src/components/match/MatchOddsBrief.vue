@@ -2,10 +2,10 @@
   <div
     class="odds-brief"
     :class="{ empty: !hasOdds }"
-    title="竞彩参考，仅供分析，不构成投注建议"
+    title="体育竞彩参考，仅供分析，不构成投注建议"
   >
     <div class="odds-brief-head">
-      <span class="odds-brief-title">竞彩</span>
+      <span class="odds-brief-title">体育竞彩</span>
       <span v-if="!hasOdds" class="odds-brief-empty">暂无赔率</span>
     </div>
     <template v-if="hasOdds">

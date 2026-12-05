@@ -54,8 +54,10 @@ class AppConfig {
   static const String disclaimer =
       '仅供学习研究与数据分析，不构成任何投注建议。';
 
-  /// 与 pubspec.yaml version 对齐（关于页展示）
-  static const String appVersion = '1.0.0+1';
+  /// 与 pubspec.yaml version 对齐；打包脚本通过
+  /// --dart-define=APP_VERSION=xxx 注入，开发环境回退默认值。
+  static const String appVersion =
+      String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0+1');
 
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 30);

@@ -215,7 +215,7 @@
 
 <script setup>
 /**
- * 竞彩比分共享表格：在赛（upcoming）/ 历史（history）两种模式。
+ * 体育竞彩比分共享表格：在赛（upcoming）/ 历史（history）两种模式。
  * 展开投注区由内部 BfPanel 子组件渲染（比分赔率 + 历史相似 Top3）。
  */
 import { reactive } from 'vue'

@@ -113,7 +113,7 @@ export function pct(val) {
   return (Number(val || 0) * 100).toFixed(1) + '%'
 }
 
-/** 竞彩赔率展示（分析用，非投注建议） */
+/** 体育竞彩赔率展示（分析用，非投注建议） */
 export function fmtOdds(v) {
   if (v == null || v === '') return '-'
   const n = Number(v)

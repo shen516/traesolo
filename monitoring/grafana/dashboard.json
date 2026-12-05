@@ -1,0 +1,113 @@
+{
+  "title": "TraeSolo 可观测性面板",
+  "uid": "traesolo-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "title": "HTTP QPS",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum(rate(traesolo_http_requests_total[1m]))",
+          "legendFormat": "QPS"
+        }
+      ]
+    },
+    {
+      "title": "HTTP 5xx 错误数",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum(traesolo_http_requests_total{status=~\"5..\"})",
+          "legendFormat": "5xx"
+        }
+      ]
+    },
+    {
+      "title": "HTTP 请求延迟 (P95)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(traesolo_http_request_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "P95"
+        }
+      ]
+    },
+    {
+      "title": "慢 SQL 计数",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 4 },
+      "targets": [
+        {
+          "expr": "traesolo_db_slow_queries_total",
+          "legendFormat": "慢 SQL"
+        }
+      ]
+    },
+    {
+      "title": "DB 查询延迟分布",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(traesolo_db_query_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "P95"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(traesolo_db_query_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "P50"
+        }
+      ]
+    },
+    {
+      "title": "任务队列积压",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "traesolo_job_queue_pending_jobs",
+          "legendFormat": "pending"
+        }
+      ]
+    },
+    {
+      "title": "未处理风控预警",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 16 },
+      "targets": [
+        {
+          "expr": "sum(traesolo_risk_alerts_open)",
+          "legendFormat": "开放告警"
+        }
+      ]
+    },
+    {
+      "title": "预测计算总数",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 16 },
+      "targets": [
+        {
+          "expr": "traesolo_predictions_total",
+          "legendFormat": "预测"
+        }
+      ]
+    },
+    {
+      "title": "风控预警 (按类型)",
+      "type": "bargauge",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "targets": [
+        {
+          "expr": "traesolo_risk_alerts_open",
+          "legendFormat": "{{type}}"
+        }
+      ]
+    }
+  ]
+}

@@ -73,7 +73,7 @@
 
     <div class="card monitor-card" style="margin-top: 16px">
       <div class="card-header">
-        <h2 class="card-title">竞彩隐含 vs 模型</h2>
+        <h2 class="card-title">体育竞彩隐含 vs 模型</h2>
         <span class="card-sub">SP 归一化隐含概率与赛前预测对照（分析用，非投注建议）</span>
       </div>
       <div v-if="monitorOddsDeviation" class="monitor-body">
@@ -116,7 +116,7 @@
           </template>
         </p>
       </div>
-      <p v-else-if="!monitorLoading" class="empty-hint">暂无赔率对照样本（需竞彩 SP + 完赛预测）</p>
+      <p v-else-if="!monitorLoading" class="empty-hint">暂无赔率对照样本（需体育竞彩 SP + 完赛预测）</p>
     </div>
 
     <div class="card monitor-card" style="margin-top: 16px">

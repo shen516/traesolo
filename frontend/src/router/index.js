@@ -29,7 +29,7 @@ const routes = [
     path: '/finished-matches',
     redirect: '/matches/finished',
   },
-  // ===== 竞彩分析（比分/历史比分合并页） =====
+  // ===== 体育竞彩分析（比分/历史比分合并页） =====
   {
     path: '/jingcai',
     redirect: '/jingcai/bf',
@@ -38,13 +38,13 @@ const routes = [
     path: '/jingcai/:tab(bf|history)',
     name: 'JingcaiAnalysis',
     component: () => import('@/views/JingcaiAnalysis.vue'),
-    meta: { title: '竞彩分析', icon: 'jingcai', keepAlive: true }
+    meta: { title: '体育竞彩分析', icon: 'jingcai', keepAlive: true }
   },
   {
     path: '/jingcai-live',
     name: 'JingcaiLiveScore',
     component: () => import('@/views/JingcaiLiveScore.vue'),
-    meta: { title: '竞彩比分', icon: 'jingcai-live', keepAlive: true }
+    meta: { title: '体育竞彩比分', icon: 'jingcai-live', keepAlive: true }
   },
   // 旧路径兼容重定向
   { path: '/jingcai-odds', redirect: '/jingcai/bf' },
@@ -58,14 +58,30 @@ const routes = [
     meta: { title: '分析汇总', icon: 'jingcai-bf-summary', keepAlive: true }
   },
   { path: '/jingcai-config', redirect: '/jingcai/bf' },
-  // ===== 竞彩足球全玩法列表（单关/胜平负/让球/混合过关/比分/进球数/半全场） =====
+  // ===== 体育竞彩足球全玩法列表（单关/胜平负/让球/混合过关/比分/进球数/半全场） =====
   {
     path: '/jingcai-trade/:play(dg|spf|hhgg|bf|jqs|bqc)',
     name: 'JingcaiTradeList',
     component: () => import('@/views/JingcaiTradeList.vue'),
-    meta: { title: '竞彩足球列表', icon: 'jingcai-trade', keepAlive: true }
+    meta: { title: '体育竞彩足球列表', icon: 'jingcai-trade', keepAlive: true }
   },
   { path: '/jingcai-trade', redirect: '/jingcai-trade/dg' },
+  // ===== 体育竞彩篮球全玩法列表（单关/混合过关/胜负/让分胜负/大小分/胜分差） =====
+  {
+    path: '/jingcai-lq-trade/:play(dg|hhgg|sf|rfsf|dxf|sfc)',
+    name: 'JingcaiLqTradeList',
+    component: () => import('@/views/JingcaiLqTradeList.vue'),
+    meta: { title: '体育竞彩篮球列表', icon: 'jingcai-lq-trade', keepAlive: true }
+  },
+  { path: '/jingcai-lq-trade', redirect: '/jingcai-lq-trade/dg' },
+  // ===== 体育竞彩篮球预测模型（市场反推 + 赛果校准，全玩法概率） =====
+  {
+    path: '/jingcai-lq-prediction/:play(sf|rfsf|dxf|sfc)',
+    name: 'JingcaiLqPrediction',
+    component: () => import('@/views/JingcaiLqPrediction.vue'),
+    meta: { title: '体育竞彩篮球预测', icon: 'jingcai-lq-prediction', keepAlive: true }
+  },
+  { path: '/jingcai-lq-prediction', redirect: '/jingcai-lq-prediction/sf' },
   // ===== 详情页 =====
   {
     path: '/match/:id',

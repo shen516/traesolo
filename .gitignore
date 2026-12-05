@@ -9,6 +9,16 @@ frontend/dist/
 backend/logs/
 *.pyc
 __pycache__/
+flutter/build/
+flutter/android/build/
+flutter/.dart_tool/
+
+# ===== 发版产物（本地归档，不入库） =====
+flutter/releases/
+
+# ===== JVM 崩溃/重放日志 =====
+hs_err_pid*.log
+replay_pid*.log
 
 # ===== 环境文件 =====
 .env
@@ -60,6 +70,7 @@ docs/
 
 # ===== 工具/IDE 目录 =====
 .trae/
+.trae-html-share-packages/
 .cursor/
 .box-agent/
 .box-agent-scratch/

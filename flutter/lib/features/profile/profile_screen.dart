@@ -83,6 +83,17 @@ class ProfileScreen extends ConsumerWidget {
                   onTap: () => context.push('/change-password'),
                 ),
                 const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.notifications_outlined, color: AppColors.blue),
+                  title: const Text('消息提醒'),
+                  subtitle: const Text(
+                    '赛前/开赛/完赛提醒与免打扰设置',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/notification-settings'),
+                ),
+                const Divider(height: 1),
                 // 订阅方案入口：展示当前计划并说明升级渠道（PROFILE-02）
                 ListTile(
                   leading: const Icon(Icons.workspace_premium, color: AppColors.gold),

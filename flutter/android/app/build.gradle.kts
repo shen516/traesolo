@@ -7,6 +7,11 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// FCM（A1 Phase 5.4）：google-services.json 就位后自动启用，未就位时保持构建绿灯
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
@@ -15,8 +20,9 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.traesolo.traesolo"
-    // 显式锁定 SDK 版本，避免升级 Flutter 时漂移（Flutter 3.47.9 默认：compile 36 / min 24 / target 36）
-    compileSdk = 36
+    // 显式锁定 SDK 版本，避免升级 Flutter 时漂移（Flutter 3.47.9 默认：min 24 / target 36）；
+    // compileSdk 37：permission_handler_android 14.x 的 AAR 元数据要求 ≥37，AGP 对 37 仅提示超出推荐版本
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

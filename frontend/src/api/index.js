@@ -8,6 +8,7 @@
  *  - team.js       teamApi
  *  - match.js      matchApi（纯赛事域）
  *  - jingcai.js    jingcaiApi + matchJingcaiCompat（原 matchApi.getJingcai* 兼容层）
+ *  - jingcaiLqTrade.js 体育竞彩篮球 jingcaiLqTradeApi
  *  - prediction.js predictionApi + modelStatusApi
  *  - user.js       userApi / subscriptionApi / followApi / favoriteApi / historyApi
  *  - model.js      modelApi / riskApi / trendApi
@@ -23,6 +24,8 @@ import { teamApi } from './team'
 import { matchApi } from './match'
 import { jingcaiApi, matchJingcaiCompat } from './jingcai'
 import { jingcaiTradeApi } from './jingcaiTrade'
+import { jingcaiLqTradeApi } from './jingcaiLqTrade'
+import { jingcaiLqPredictionApi } from './jingcaiLqPrediction'
 import { predictionApi, modelStatusApi } from './prediction'
 import { userApi, subscriptionApi, followApi, favoriteApi, historyApi } from './user'
 import { modelApi, riskApi, trendApi } from './model'
@@ -38,6 +41,8 @@ export {
   matchApi,
   jingcaiApi,
   jingcaiTradeApi,
+  jingcaiLqTradeApi,
+  jingcaiLqPredictionApi,
   predictionApi,
   modelStatusApi,
   userApi,

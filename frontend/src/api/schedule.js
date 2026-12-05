@@ -61,42 +61,42 @@ export const scheduleApi = {
   disableLive500: () => request.post('/crawler/live500/schedule/disable'),
   runLive500Now: () => request.post('/crawler/live500/schedule/run-now'),
 
-  // 胜平负/让球（竞彩赔率，分析用）
+  // 胜平负/让球（体育竞彩赔率，分析用）
   enableJingcaiOdds: (interval = 30) => request.post('/crawler/jingcai-odds/schedule/enable', null, { params: { interval_minutes: interval } }),
   disableJingcaiOdds: () => request.post('/crawler/jingcai-odds/schedule/disable'),
   runJingcaiOddsNow: () => request.post('/crawler/jingcai-odds/schedule/run-now', null, { timeout: 180000 }),
   runJingcaiOdds: (daysAhead = 7) => postCrawlAndWait('/crawler/jingcai-odds/run', { params: { days_ahead: daysAhead } }, 180000),
-  // 竞彩比分投注区
+  // 体育竞彩比分投注区
   enableJingcaiBf: (interval = 30) => request.post('/crawler/jingcai-bf/schedule/enable', null, { params: { interval_minutes: interval } }),
   disableJingcaiBf: () => request.post('/crawler/jingcai-bf/schedule/disable'),
   runJingcaiBfNow: () => request.post('/crawler/jingcai-bf/schedule/run-now', null, { timeout: 180000 }),
   runJingcaiBf: (daysAhead = 7) => postCrawlAndWait('/crawler/jingcai-bf/run', { params: { days_ahead: daysAhead } }, 180000),
-  // 竞彩分析历史比分回补（playid=271 历史日期）
+  // 体育竞彩分析历史比分回补（playid=271 历史日期）
   enableJingcaiBfHistory: (interval = 360) => request.post('/crawler/jingcai-bf-history/schedule/enable', null, { params: { interval_minutes: interval } }),
   disableJingcaiBfHistory: () => request.post('/crawler/jingcai-bf-history/schedule/disable'),
   runJingcaiBfHistoryNow: () => request.post('/crawler/jingcai-bf-history/schedule/run-now', null, { timeout: 600000 }),
   runJingcaiBfHistory: (daysBack = 30) => postCrawlAndWait('/crawler/jingcai-bf-history/run', { params: { days_back: daysBack } }, 600000),
-  // 竞彩赛果回写（胜平负 date 回查）
+  // 体育竞彩赛果回写（胜平负 date 回查）
   enableJingcaiScores: (interval = 60) => request.post('/crawler/jingcai-scores/schedule/enable', null, { params: { interval_minutes: interval } }),
   disableJingcaiScores: () => request.post('/crawler/jingcai-scores/schedule/disable'),
   runJingcaiScoresNow: () => request.post('/crawler/jingcai-scores/schedule/run-now', null, { timeout: 180000 }),
   runJingcaiScores: (daysBack = 7) => postCrawlAndWait('/crawler/jingcai-scores/run', { params: { days_back: daysBack } }, 180000),
-  // 竞彩比分列表（live.500.com/jczq.php）
+  // 体育竞彩比分列表（live.500.com/jczq.php）
   enableLiveJingcai: (interval = 30) => request.post('/crawler/live-jingcai/schedule/enable', null, { params: { interval_minutes: interval } }),
   disableLiveJingcai: () => request.post('/crawler/live-jingcai/schedule/disable'),
   runLiveJingcaiNow: () => request.post('/crawler/live-jingcai/schedule/run-now', null, { timeout: 180000 }),
   runLiveJingcai: (daysAhead = 1) => postCrawlAndWait('/crawler/live-jingcai/run', { params: { days_ahead: daysAhead } }, 180000),
 
-  // 竞彩全玩法（trade.500.com 混合过关 + 进球数）
+  // 体育竞彩全玩法（trade.500.com 混合过关 + 进球数）
   enableJingcaiTrade: (interval = 30) => request.post('/crawler/jingcai-trade/schedule/enable', null, { params: { interval_minutes: interval } }),
   disableJingcaiTrade: () => request.post('/crawler/jingcai-trade/schedule/disable'),
   runJingcaiTradeNow: () => request.post('/crawler/jingcai-trade/schedule/run-now', null, { timeout: 300000 }),
   runJingcaiTrade: (daysAhead = 7) => postCrawlAndWait('/crawler/jingcai-trade/run', { params: { days_ahead: daysAhead } }, 300000),
-  // 竞彩全玩法轮询（临近开赛/待回补赛果时轻量抓取）
+  // 体育竞彩全玩法轮询（临近开赛/待回补赛果时轻量抓取）
   enableJingcaiTradePoll: (interval = 5) => request.post('/crawler/jingcai-trade-poll/schedule/enable', null, { params: { interval_minutes: interval } }),
   disableJingcaiTradePoll: () => request.post('/crawler/jingcai-trade-poll/schedule/disable'),
   runJingcaiTradePollNow: () => request.post('/crawler/jingcai-trade-poll/schedule/run-now', null, { timeout: 180000 }),
-  // 竞彩全玩法历史回补（赛果对照）
+  // 体育竞彩全玩法历史回补（赛果对照）
   enableJingcaiTradeHistory: (interval = 360) => request.post('/crawler/jingcai-trade-history/schedule/enable', null, { params: { interval_minutes: interval } }),
   disableJingcaiTradeHistory: () => request.post('/crawler/jingcai-trade-history/schedule/disable'),
   runJingcaiTradeHistoryNow: (daysBack = 30) => request.post('/crawler/jingcai-trade-history/schedule/run-now', null, { params: { days_back: daysBack }, timeout: 600000 }),

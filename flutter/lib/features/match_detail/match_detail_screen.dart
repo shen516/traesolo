@@ -8,6 +8,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../data/models/match.dart';
+import '../../data/models/push.dart';
 import '../../widgets/prediction_panel.dart';
 import '../../widgets/skeleton.dart';
 import '../../widgets/team_logo.dart';
@@ -96,6 +97,13 @@ final matchFavoriteProvider =
   return ids.contains(matchId);
 });
 
+/// 本场是否已设置提醒（单场订阅）
+final matchReminderProvider =
+    FutureProvider.autoDispose.family<bool, String>((ref, matchId) async {
+  final subs = await ref.watch(pushRepositoryProvider).listSubscriptions();
+  return subs.any((s) => s.isActive && s.matchId == matchId);
+});
+
 class MatchDetailScreen extends ConsumerWidget {
   const MatchDetailScreen({super.key, required this.matchId});
 
@@ -109,11 +117,28 @@ class MatchDetailScreen extends ConsumerWidget {
       AsyncData(:final value) => value,
       _ => false,
     };
+    final reminderAsync = ref.watch(matchReminderProvider(matchId));
+    final hasReminder = switch (reminderAsync) {
+      AsyncData(:final value) => value,
+      _ => false,
+    };
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('赛事详情'),
         actions: [
+          IconButton(
+            tooltip: hasReminder ? '管理本场提醒' : '设置本场提醒',
+            onPressed: reminderAsync.isLoading
+                ? null
+                : () => _openReminderSheet(context, ref),
+            icon: Icon(
+              hasReminder
+                  ? Icons.notifications_active
+                  : Icons.notifications_none,
+              color: hasReminder ? AppColors.gold : null,
+            ),
+          ),
           IconButton(
             tooltip: isFav ? '取消收藏' : '收藏赛事',
             onPressed: favAsync.isLoading
@@ -279,6 +304,105 @@ class MatchDetailScreen extends ConsumerWidget {
         },
       ),
     );
+  }
+
+  /// 本场提醒设置（PRD §5.3.5：详情页单场提醒按钮）
+  Future<void> _openReminderSheet(BuildContext context, WidgetRef ref) async {
+    const options = <(String, String)>[
+      ('kickoff_reminder', '赛前 30 分钟'),
+      ('score_update', '开赛时'),
+      ('match_finish', '完赛后'),
+    ];
+    final repo = ref.read(pushRepositoryProvider);
+
+    List<PushSubscription> existing;
+    try {
+      final all = await repo.listSubscriptions();
+      existing = all
+          .where((s) => s.isActive && s.matchId == matchId)
+          .toList();
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e is ApiException ? e.message : e.toString())),
+      );
+      return;
+    }
+    if (!context.mounted) return;
+
+    final selected = <String, bool>{
+      for (final (type, _) in options)
+        type: existing.any((s) => s.subType == type),
+    };
+
+    final result = await showModalBottomSheet<Map<String, bool>>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  '本场提醒',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              for (final (type, label) in options)
+                CheckboxListTile(
+                  value: selected[type] ?? false,
+                  title: Text(label),
+                  onChanged: (value) =>
+                      setSheetState(() => selected[type] = value ?? false),
+                ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(ctx, selected),
+                    child: const Text('保存提醒'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (result == null) return;
+
+    try {
+      for (final (type, _) in options) {
+        final want = result[type] ?? false;
+        PushSubscription? current;
+        for (final sub in existing) {
+          if (sub.subType == type) {
+            current = sub;
+            break;
+          }
+        }
+        if (want && current == null) {
+          await repo.upsertSubscription(type, matchId: matchId);
+        } else if (!want && current != null) {
+          await repo.deleteSubscription(current.id);
+        }
+      }
+      ref.invalidate(matchReminderProvider(matchId));
+      await HapticFeedback.lightImpact();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('本场提醒已更新')),
+        );
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e is ApiException ? e.message : e.toString())),
+      );
+    }
   }
 
   Future<void> _toggleFavorite(

@@ -22,6 +22,7 @@ from services.crud.expert import ExpertService
 from services.crud.news import NewsService
 from services.crud.coupon import CouponService
 from services.crud.simulation_pick import SimulationPickService
+from services.crud.app_release import AppReleaseService
 
 __all__ = [
     "LeagueService",
@@ -46,4 +47,5 @@ __all__ = [
     "NewsService",
     "CouponService",
     "SimulationPickService",
+    "AppReleaseService",
 ]

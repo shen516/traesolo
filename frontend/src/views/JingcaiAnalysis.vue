@@ -2,9 +2,9 @@
   <div class="jingcai-page">
     <div class="page-head card">
       <div class="page-head-main">
-        <h1 class="page-title">竞彩分析</h1>
+        <h1 class="page-title">体育竞彩分析</h1>
         <p class="page-sub">
-          对齐竞彩比分投注区布局；数据来自 trade.500.com/jczq?playid=271，仅供分析，不构成投注建议。
+          对齐体育竞彩比分投注区布局；数据来自 trade.500.com/jczq?playid=271，仅供分析，不构成投注建议。
         </p>
       </div>
       <div class="page-head-actions">
@@ -102,12 +102,12 @@
     <StateBlock
       v-else-if="!matches.length"
       type="empty"
-      :text="mode === 'upcoming' ? '暂无竞彩比分数据' : '暂无历史比分数据'"
+      :text="mode === 'upcoming' ? '暂无体育竞彩比分数据' : '暂无历史比分数据'"
     >
       <div class="state-extra">
         {{ mode === 'upcoming'
-          ? '可点击「立即刷新比分赔率」，或启用定时任务「竞彩比分采集」'
-          : '可启用定时任务「竞彩分析历史比分回补」，或先采集比分赔率后再点「回写赛果」' }}
+          ? '可点击「立即刷新比分赔率」，或启用定时任务「体育竞彩比分采集」'
+          : '可启用定时任务「体育竞彩分析历史比分回补」，或先采集比分赔率后再点「回写赛果」' }}
       </div>
     </StateBlock>
     <JingcaiMatchTable
@@ -127,7 +127,7 @@
     />
 
     <!-- 配置弹窗（原 JingcaiConfig 页面） -->
-    <BaseModal v-model="configVisible" title="竞彩足球配置" width="420px">
+    <BaseModal v-model="configVisible" title="体育竞彩足球配置" width="420px">
       <label class="field-label" for="recommend-count">推荐比分数量</label>
       <div class="field-row">
         <input
@@ -158,7 +158,7 @@
 
 <script setup>
 /**
- * 竞彩分析页：比分（在赛）/ 历史比分 双模式合一 + 配置内嵌。
+ * 体育竞彩分析页：比分（在赛）/ 历史比分 双模式合一 + 配置内嵌。
  * 由原 JingcaiBf / JingcaiBfHistory / JingcaiConfig 三页合并。
  * 模式经路由 tab（/jingcai/bf、/jingcai/history）驱动。
  */
@@ -364,7 +364,7 @@ function goDetail(id) {
 
 async function refreshOdds() {
   if (!canRefresh.value) {
-    errorMsg.value = '无采集权限，请联系管理员或到定时任务页执行「竞彩比分采集」'
+    errorMsg.value = '无采集权限，请联系管理员或到定时任务页执行「体育竞彩比分采集」'
     return
   }
   refreshing.value = true

@@ -19,8 +19,10 @@ pluginManagement {
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    id("com.android.application") version "9.1.0" apply false
+    id("com.android.application") version "9.0.0" apply false
     id("org.jetbrains.kotlin.android") version "2.4.0" apply false
+    // FCM（A1 Phase 5.4）：在 app/build.gradle.kts 中按 google-services.json 是否存在条件启用
+    id("com.google.gms.google-services") version "4.5.0" apply false
 }
 
 include(":app")

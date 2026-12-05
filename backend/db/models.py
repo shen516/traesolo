@@ -1246,3 +1246,24 @@ class SimulationPick(Base):
         Index('idx_sim_pick_user', 'user_id'),
         Index('idx_sim_pick_created', 'created_at'),
     )
+
+
+class AppRelease(Base):
+    """App 发布版本记录——每次发版打包后登记，App 内可查历史版本。"""
+    __tablename__ = 'app_releases'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    version = Column(String(30), nullable=False)             # 完整版本号，如 1.0.0+2
+    version_name = Column(String(30), nullable=False)        # 语义版本，如 1.0.0
+    build_number = Column(Integer, default=0)                # 构建号，如 2
+    platform = Column(String(20), default='android')         # android / ios
+    apk_filename = Column(String(200), nullable=True)        # 归档文件名，如 traesolo-1.0.0+2_....apk
+    changelog = Column(TEXT, nullable=True)                  # 变更说明
+    released_at = Column(TIMESTAMP, default=datetime.now)    # 发版时间
+    created_at = Column(TIMESTAMP, default=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint('version', 'platform', name='uq_app_release_version_platform'),
+        Index('idx_app_release_platform', 'platform'),
+        Index('idx_app_release_released', 'released_at'),
+    )

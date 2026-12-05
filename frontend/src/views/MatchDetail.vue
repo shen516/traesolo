@@ -447,12 +447,13 @@ async function exportReport(fmt = 'txt') {
   if (!match.value || exporting.value) return
   exporting.value = true
   predictError.value = ''
+  const ext = ['xlsx', 'pdf'].includes(fmt) ? fmt : 'txt'
   try {
-    const blob = await matchApi.downloadReport(match.value.id, fmt === 'xlsx' ? 'xlsx' : 'txt')
+    const blob = await matchApi.downloadReport(match.value.id, ext)
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `match-report-${match.value.id}.${fmt === 'xlsx' ? 'xlsx' : 'txt'}`
+    a.download = `match-report-${match.value.id}.${ext}`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)

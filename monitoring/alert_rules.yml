@@ -1,0 +1,59 @@
+# Prometheus 告警规则 — TraeSolo 足球量化分析
+# 被 prometheus.yml rule_files 引用
+
+groups:
+  - name: traesolo-service
+    rules:
+      - alert: BackendDown
+        expr: up{job="traesolo-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "后端服务不可达"
+          description: "Prometheus 已连续 1 分钟无法采集 {{ $labels.instance }} 的指标。"
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(traesolo_http_requests_total{status=~"5.."}[5m]))
+          /
+          sum(rate(traesolo_http_requests_total[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP 5xx 错误率 >10%"
+          description: "过去 5 分钟内 5xx 占比超过 10%。"
+
+  - name: traesolo-database
+    rules:
+      - alert: SlowSQLSurge
+        expr: rate(traesolo_db_slow_queries_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "慢 SQL 激增"
+          description: "过去 5 分钟平均每秒 >0.1 条慢查询（阈值 200ms）。"
+
+  - name: traesolo-queue
+    rules:
+      - alert: QueueBacklog
+        expr: traesolo_job_queue_pending_jobs > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "任务队列积压"
+          description: "队列积压任务 {{ $value }} 持续超过 10 分钟（阈值 100）。"
+
+  - name: traesolo-alerts
+    rules:
+      - alert: RiskAlertsPresent
+        expr: traesolo_risk_alerts_open > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "存在未处理的风控预警"
+          description: "当前有 {{ $value }} 条未处理 RiskAlert（类型 {{ $labels.type }}）持续超过 15 分钟。"

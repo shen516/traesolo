@@ -1,7 +1,7 @@
 import request from './http'
 
 /**
- * 竞彩足球全玩法接口（trade.500.com/jczq 列表：单关/胜平负/让球/混合过关/比分/进球数/半全场）。
+ * 体育竞彩足球全玩法接口（trade.500.com/jczq 列表：单关/胜平负/让球/混合过关/比分/进球数/半全场）。
  * 只读列表展示，无投注功能。后端路由前缀 /api/v1/jingcai/trade。
  */
 export const jingcaiTradeApi = {

@@ -2,7 +2,7 @@
   <div class="jingcai-trade-page">
     <div class="page-head card">
       <div class="page-head-main">
-        <h1 class="page-title">竞彩足球列表</h1>
+        <h1 class="page-title">体育竞彩足球列表</h1>
         <p class="page-sub">
           采集自 trade.500.com/jczq 全玩法（单关/胜平负/让球/混合过关/比分/进球数/半全场），仅供分析研究，不构成投注建议。
         </p>
@@ -81,7 +81,7 @@
     <StateBlock v-else-if="errorMsg" type="error" :text="errorMsg" retry-text="重新加载" @retry="loadData" />
     <StateBlock v-else-if="!matches.length" type="empty" :text="`暂无${currentTab.label}数据`">
       <div class="state-extra">
-        可点击「立即刷新」，或到定时任务页启用「竞彩全玩法采集」
+        可点击「立即刷新」，或到定时任务页启用「体育竞彩全玩法采集」
       </div>
     </StateBlock>
 
@@ -847,37 +847,58 @@ onUnmounted(() => {
 }
 .table-wrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .trade-table {
   width: 100%;
+  max-width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+  table-layout: fixed;
 }
 .trade-table th,
 .trade-table td {
-  padding: 8px 10px;
+  padding: 8px 6px;
   border-bottom: 1px solid var(--border-color, #eee);
   text-align: center;
-  white-space: nowrap;
+  vertical-align: middle;
 }
 .trade-table th {
   background: var(--bg-secondary, #f7f8fa);
   color: var(--text-secondary, #666);
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.col-no { width: 70px; }
-.col-league { width: 110px; }
-.col-team { width: 120px; }
-.col-score { width: 70px; }
-.col-time { width: 96px; }
-.col-status { width: 110px; }
-.col-play { text-align: left !important; white-space: normal !important; min-width: 420px; }
+/* 列宽分配：固定 table-layout 后按比例约束 */
+.col-no { width: 5%; }
+.col-league { width: 8%; }
+.col-team {
+  width: 11%;
+  white-space: normal;
+  word-break: break-word;
+}
+.col-score { width: 5%; }
+.col-time { width: 8%; white-space: nowrap; }
+.col-status { width: 8%; white-space: nowrap; }
+.col-play {
+  width: 44%;
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+}
 .league-badge {
+  display: inline-block;
   background: #137aac;
   color: #fff;
-  padding: 2px 8px;
+  padding: 2px 6px;
   border-radius: 4px;
   font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 销售状态徽标（P3 时序） */
@@ -905,31 +926,35 @@ onUnmounted(() => {
 .odds-groups {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 .odds-group {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 4px;
+  flex-wrap: wrap;
 }
 .odds-group-label {
-  flex: 0 0 48px;
-  font-size: 12px;
+  flex: 0 0 auto;
+  font-size: 11px;
   color: #999;
-  padding-top: 6px;
+  padding: 4px 2px;
   text-align: right;
+  white-space: nowrap;
 }
 .odds-btns {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
 }
 .odds-btn {
-  display: flex;
+  display: inline-flex;
   flex-direction: column;
   align-items: center;
-  min-width: 44px;
-  padding: 3px 6px;
+  min-width: 38px;
+  padding: 2px 5px;
   border: 1px solid #e0e0e0;
   border-radius: 4px;
   background: #fff;

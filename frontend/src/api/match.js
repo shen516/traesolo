@@ -1,7 +1,7 @@
 import axios from 'axios'
 import request, { API_BASE_URL } from './http'
 
-/** 赛事接口（竞彩相关见 jingcai.js） */
+/** 赛事接口（体育竞彩相关见 jingcai.js） */
 export const matchApi = {
   getAll: () => request.get('/matches/'),
   getById: (id) => request.get(`/matches/${id}`),

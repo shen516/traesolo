@@ -2,27 +2,40 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/auth_api.dart';
+import '../data/api/content_api.dart';
 import '../data/api/favorite_api.dart';
 import '../data/api/follow_api.dart';
+import '../data/api/jclq_lq_api.dart';
+import '../data/api/jclq_lq_prediction_api.dart';
 import '../data/api/jingcai_api.dart';
 import '../data/api/league_api.dart';
 import '../data/api/match_api.dart';
+import '../data/api/push_api.dart';
+import '../data/api/release_api.dart';
 import '../data/api/scorer_api.dart';
 import '../data/api/simulation_api.dart';
 import '../data/api/standing_api.dart';
 import '../data/api/team_api.dart';
 import '../data/repositories/auth_repository.dart';
+import '../data/repositories/content_repository.dart';
 import '../data/repositories/data_repository.dart';
 import '../data/repositories/favorite_repository.dart';
 import '../data/repositories/follow_repository.dart';
+import '../data/repositories/jclq_lq_repository.dart';
+import '../data/repositories/jclq_lq_prediction_repository.dart';
 import '../data/repositories/jingcai_repository.dart';
 import '../data/repositories/league_repository.dart';
 import '../data/match_detail_cache.dart';
 import '../data/repositories/match_repository.dart';
+import '../data/repositories/push_repository.dart';
+import '../data/repositories/release_repository.dart';
+import '../data/models/release.dart';
 import '../data/repositories/simulation_repository.dart';
 import '../data/repositories/team_repository.dart';
 import '../data/session_store.dart';
 import 'network/api_client.dart';
+import 'notification/firebase_bootstrap.dart';
+import 'notification/push_gateway.dart';
 
 /// 401 时递增，供 AuthNotifier 清空内存会话。
 final unauthorizedTickProvider = Provider<ValueNotifier<int>>((ref) {
@@ -55,6 +68,46 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 final matchRepositoryProvider = Provider<MatchRepository>((ref) {
   return MatchRepository(MatchApi(ref.watch(apiClientProvider)));
 });
+
+final contentRepositoryProvider = Provider<ContentRepository>((ref) {
+  return ContentRepository(ContentApi(ref.watch(apiClientProvider)));
+});
+
+final releaseRepositoryProvider = Provider<ReleaseRepository>((ref) {
+  return ReleaseRepository(ReleaseApi(ref.watch(apiClientProvider)));
+});
+
+/// 历史版本列表（内部分页，loadMore 追加）。
+final releaseListProvider =
+    AsyncNotifierProvider<ReleaseListNotifier, ReleasePage>(
+        ReleaseListNotifier.new);
+
+class ReleaseListNotifier extends AsyncNotifier<ReleasePage> {
+  static const int _pageSize = 20;
+  int _nextOffset = _pageSize;
+
+  @override
+  Future<ReleasePage> build() async {
+    final repo = ref.watch(releaseRepositoryProvider);
+    _nextOffset = _pageSize;
+    return repo.list(limit: _pageSize, offset: 0);
+  }
+
+  Future<ReleasePage?> loadMore() async {
+    final current = state.value;
+    if (current == null || !current.hasMore) return null;
+    final repo = ref.watch(releaseRepositoryProvider);
+    final pageData =
+        await repo.list(limit: _pageSize, offset: _nextOffset);
+    state = AsyncData(ReleasePage(
+      items: [...current.items, ...pageData.items],
+      total: pageData.total,
+      hasMore: pageData.hasMore,
+    ));
+    _nextOffset += _pageSize;
+    return pageData;
+  }
+}
 
 final matchDetailCacheProvider = Provider<MatchDetailCache>((ref) {
   return MatchDetailCache();
@@ -91,4 +144,29 @@ final simulationRepositoryProvider = Provider<SimulationRepository>((ref) {
 
 final jingcaiRepositoryProvider = Provider<JingcaiRepository>((ref) {
   return JingcaiRepository(JingcaiApi(ref.watch(apiClientProvider)));
+});
+
+final jclqLqRepositoryProvider = Provider<JclqLqRepository>((ref) {
+  return JclqLqRepository(JclqLqApi(ref.watch(apiClientProvider)));
+});
+
+final jclqLqPredictionApiProvider = Provider<JclqLqPredictionApi>((ref) {
+  return JclqLqPredictionApi(ref.watch(apiClientProvider));
+});
+
+final jclqLqPredictionRepositoryProvider =
+    Provider<JclqLqPredictionRepository>((ref) {
+  return JclqLqPredictionRepository(ref.watch(jclqLqPredictionApiProvider));
+});
+
+final pushGatewayProvider = Provider<PushGateway>(
+  // remoteAvailable 由 main() 中 FirebaseBootstrap.initialize 的结果决定（A1 Phase 5.4）
+  (ref) => PushGateway(remoteAvailable: FirebaseBootstrap.available),
+);
+
+final pushRepositoryProvider = Provider<PushRepository>((ref) {
+  return PushRepository(
+    PushApi(ref.watch(apiClientProvider)),
+    ref.watch(pushGatewayProvider),
+  );
 });

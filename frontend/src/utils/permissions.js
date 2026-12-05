@@ -10,6 +10,8 @@ export const ROUTE_PERMISSIONS = {
   ],
   JingcaiLiveScore: ['match:jingcai_live', 'jingcai:manage', 'match:manage'],
   JingcaiBfSummary: ['match:jingcai_bf_summary', 'jingcai:manage', 'match:jingcai_bf_history', 'match:finished', 'match:manage'],
+  JingcaiLqTradeList: ['match:jingcai_lq_trade', 'jingcai:manage', 'match:jingcai_lq'],
+  JingcaiLqPrediction: ['match:jingcai_lq_prediction', 'jingcai:manage', 'match:jingcai_lq'],
   MatchDetail: ['match:upcoming', 'match:finished', 'match:jingcai_bf', 'match:jingcai_bf_history', 'jingcai:manage', 'match:manage'],
   LeagueList: ['league:view', 'league:manage'],
   LeagueManage: ['league:config', 'league:manage'],

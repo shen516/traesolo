@@ -25,6 +25,10 @@
           <span class="export-icon">📊</span>
           <span>{{ exporting ? '导出中...' : '导出 Excel' }}</span>
         </button>
+        <button class="export-btn" :disabled="exporting" @click="$emit('export', 'pdf')">
+          <span class="export-icon">📄</span>
+          <span>{{ exporting ? '导出中...' : '导出 PDF' }}</span>
+        </button>
       </div>
     </div>
     <div v-if="predictError" class="state-banner error-banner">{{ predictError }}</div>
@@ -112,7 +116,7 @@
 
       <div class="odds-panel">
         <div class="odds-panel-head">
-          <span class="odds-panel-title">竞彩参考</span>
+          <span class="odds-panel-title">体育竞彩参考</span>
           <span class="odds-panel-note">仅供分析，不构成投注建议</span>
         </div>
         <template v-if="hasAnyOdds">
@@ -199,7 +203,7 @@
           </div>
         </template>
         <p v-else class="odds-empty">
-          暂无竞彩赔率。需「竞彩列表」采集覆盖本场后才会写入让球与胜平负；模型预测不受开售状态影响。
+          暂无体育竞彩赔率。需「体育竞彩列表」采集覆盖本场后才会写入让球与胜平负；模型预测不受开售状态影响。
         </p>
       </div>
     </div>

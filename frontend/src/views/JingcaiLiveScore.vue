@@ -2,9 +2,9 @@
   <div class="jingcai-live-page">
     <div class="page-head card">
       <div class="page-head-main">
-        <h1 class="page-title">竞彩比分</h1>
+        <h1 class="page-title">体育竞彩比分</h1>
         <p class="page-sub">
-          采集自 live.500.com/jczq.php「竞彩比分」列表；比分/亚盘盘口（平手、球半等）/状态/SP 随采集回写，仅供分析，不构成投注建议。
+          采集自 live.500.com/jczq.php「体育竞彩比分」列表；比分/亚盘盘口（平手、球半等）/状态/SP 随采集回写，仅供分析，不构成投注建议。
         </p>
       </div>
       <div class="page-head-actions">
@@ -60,9 +60,9 @@
 
     <StateBlock v-if="loading" type="loading" text="数据加载中..." />
     <StateBlock v-else-if="errorMsg" type="error" :text="errorMsg" retry-text="重新加载" @retry="loadData" />
-    <StateBlock v-else-if="!matches.length" type="empty" text="暂无竞彩比分数据">
+    <StateBlock v-else-if="!matches.length" type="empty" text="暂无体育竞彩比分数据">
       <div class="state-extra">
-        可点击「立即刷新」，或到定时任务页启用「竞彩比分列表采集」
+        可点击「立即刷新」，或到定时任务页启用「体育竞彩比分列表采集」
       </div>
     </StateBlock>
 
@@ -328,7 +328,7 @@ function goDetail(id) {
 
 async function refreshLive() {
   if (!canRefresh.value) {
-    errorMsg.value = '无采集权限，请联系管理员或到定时任务页执行「竞彩比分列表采集」'
+    errorMsg.value = '无采集权限，请联系管理员或到定时任务页执行「体育竞彩比分列表采集」'
     return
   }
   refreshing.value = true

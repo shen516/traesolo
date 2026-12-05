@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -47,6 +49,15 @@ class AuthState {
       permissions.contains('match:finished') ||
       permissions.contains('match:manage') ||
       permissions.contains('jingcai:manage');
+
+  /// 竞彩篮球只读（A2 独立权限，与足球竞彩解耦；兼容旧足球码）
+  bool get canJingcaiLq =>
+      permissions.contains('match:jingcai_lq') ||
+      permissions.contains('match:jingcai_lq_trade') ||
+      permissions.contains('match:jingcai_lq_prediction') ||
+      permissions.contains('jingcai:manage') ||
+      permissions.contains('match:jingcai_bf') ||
+      permissions.contains('match:jingcai_bf_history');
 
   /// 赔率快照：订阅权益 `odds:snapshot`
   bool get canOddsSnapshot => features.contains('odds:snapshot');
@@ -129,6 +140,8 @@ class AuthNotifier extends Notifier<AuthState> {
           permissions: snap.permissions,
           features: snap.features,
         );
+        // 恢复登录态后补报设备 Token（无远端通道时内部静默跳过）
+        unawaited(ref.read(pushRepositoryProvider).syncDevice());
       }
     } catch (e) {
       state = AuthState(
@@ -165,6 +178,8 @@ class AuthNotifier extends Notifier<AuthState> {
         permissions: result.permissions,
         features: result.features,
       );
+      // 登录成功后上报设备 Token（无远端通道时内部静默跳过）
+      unawaited(ref.read(pushRepositoryProvider).syncDevice());
       _bump();
       return true;
     } catch (e) {
@@ -203,6 +218,8 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Future<void> logout() async {
     state = state.copyWith(isLoading: true, clearError: true);
+    // 先注销设备 Token（需要登录态），再清会话
+    await ref.read(pushRepositoryProvider).revokeDevice();
     await _repo.logout(callServer: true);
     state = const AuthState(initialized: true, isLoading: false);
     _bump();

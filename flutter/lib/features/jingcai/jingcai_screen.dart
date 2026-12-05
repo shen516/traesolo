@@ -12,6 +12,7 @@ import '../../widgets/team_logo.dart';
 import '../auth/auth_state.dart';
 import '../common/async_state_pane.dart';
 import '../common/paged_matches.dart';
+import 'jingcai_sport.dart';
 
 enum JingcaiTab { live, history }
 
@@ -189,13 +190,14 @@ class _JingcaiScreenState extends ConsumerState<JingcaiScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
+    final sport = ref.watch(jingcaiSportProvider);
     final tab = ref.watch(jingcaiTabProvider);
     final filter = ref.watch(jingcaiFilterProvider);
     final asyncList = ref.watch(jingcaiListProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('竞彩分析'),
+        title: const Text('体育竞彩分析'),
         actions: [
           IconButton(
             tooltip: '我的模拟投注',
@@ -217,7 +219,7 @@ class _JingcaiScreenState extends ConsumerState<JingcaiScreen> {
       ),
       body: !auth.canJingcai
           ? AsyncStatePane.empty(
-              message: '当前账号无竞彩分析权限。请联系管理员开通 match:jingcai_bf 等相关权限。',
+              message: '当前账号无体育竞彩分析权限。请联系管理员开通 match:jingcai_bf 等相关权限。',
               // 空态给出可操作出口，而非一句提示（JC-02）
               action: TextButton.icon(
                 onPressed: () => context.push('/about'),
@@ -265,6 +267,29 @@ class _JingcaiScreenState extends ConsumerState<JingcaiScreen> {
                     ),
                   ),
                 ),
+                // 运动切换器（足球/篮球），前端本地状态，不请求后端（M7）
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: SegmentedButton<Sport>(
+                    segments: const [
+                      ButtonSegment(
+                        value: Sport.football,
+                        label: Text('足球'),
+                        icon: Icon(Icons.sports_soccer),
+                      ),
+                      ButtonSegment(
+                        value: Sport.basketball,
+                        label: Text('篮球'),
+                        icon: Icon(Icons.sports_basketball),
+                      ),
+                    ],
+                    selected: {sport},
+                    onSelectionChanged: (s) {
+                      ref.read(jingcaiSportProvider.notifier).setSport(s.first);
+                    },
+                  ),
+                ),
+                if (sport == Sport.football) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                   child: SegmentedButton<JingcaiTab>(
@@ -324,7 +349,7 @@ class _JingcaiScreenState extends ConsumerState<JingcaiScreen> {
                       if (e is ApiException && e.isForbidden) {
                         return AsyncStatePane.error(
                           error: ApiException(
-                            '无权查看竞彩数据',
+                            '无权查看体育竞彩数据',
                             statusCode: 403,
                           ),
                           onRetry: () =>
@@ -340,7 +365,7 @@ class _JingcaiScreenState extends ConsumerState<JingcaiScreen> {
                     data: (page) {
                       if (page.matches.isEmpty) {
                         return AsyncStatePane.empty(
-                          message: '暂无竞彩场次',
+                          message: '暂无体育竞彩场次',
                           onRetry: () =>
                               ref.read(jingcaiListProvider.notifier).refresh(),
                         );
@@ -402,6 +427,7 @@ class _JingcaiScreenState extends ConsumerState<JingcaiScreen> {
                     },
                   ),
                 ),
+                ] else _BasketballEntry(),
               ],
             ),
     );
@@ -657,4 +683,80 @@ class _JingcaiCard extends StatelessWidget {
 String _pct(double? v) {
   if (v == null) return '-';
   return '${(v * 100).toStringAsFixed(0)}%';
+}
+
+/// 篮球入口卡片（M7）：竞篮列表 + 竞篮预测两个入口。
+/// 由运动切换器选中篮球时展示，替代原 AppBar 双入口按钮。
+class _BasketballEntry extends ConsumerWidget {
+  const _BasketballEntry();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authProvider);
+    if (!auth.canJingcaiLq) {
+      return Expanded(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              '当前账号无体育竞彩篮球分析权限，请联系管理员开通 match:jingcai_lq 等权限。',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textMuted),
+            ),
+          ),
+        ),
+      );
+    }
+    return Expanded(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _BasketballEntryCard(
+            icon: Icons.sports_basketball,
+            title: '竞篮列表',
+            subtitle: '体育竞彩篮球全玩法投注参考（胜负/让分/大小/胜分差）',
+            onTap: () => context.push('/jingcai-lq-trade'),
+          ),
+          const SizedBox(height: 12),
+          _BasketballEntryCard(
+            icon: Icons.insights,
+            title: '竞篮预测',
+            subtitle: '基于市场赔率与历史赛果的只读概率分析',
+            onTap: () => context.push('/jingcai-lq-prediction'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BasketballEntryCard extends StatelessWidget {
+  const _BasketballEntryCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        leading: Icon(icon, color: AppColors.blue),
+        title: Text(title),
+        subtitle: Text(
+          subtitle,
+          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
 }

@@ -4,6 +4,7 @@ import 'package:traesolo/core/media.dart';
 import 'package:traesolo/core/odds_math.dart';
 import 'package:traesolo/data/match_detail_cache.dart';
 import 'package:traesolo/data/models/follow_summary.dart';
+import 'package:traesolo/data/models/jclq_match.dart';
 import 'package:traesolo/data/models/league.dart';
 import 'package:traesolo/data/models/match.dart';
 import 'package:traesolo/data/models/odds_snapshot.dart';
@@ -354,5 +355,120 @@ void main() {
     );
     expect(vs, isNotNull);
     expect(vs!.maxAbsDeltaPct, greaterThan(0));
+  });
+
+  test('JclqMatch parses basketball trade payload', () {
+    final m = JclqMatch.fromJson({
+      'process_id': 'LQ-20261114-001',
+      'process_date': '2026-11-14',
+      'match_num': '周五301',
+      'fixture_id': '12345',
+      'league_name': 'NBA',
+      'home_name': '湖人',
+      'away_name': '勇士',
+      'match_date': '2026-11-14',
+      'match_time': '11:30',
+      'buy_end_time': '11:25',
+      'handicap': -5.5,
+      'preset_total': 219.5,
+      'kdg': true,
+      'subactive': {
+        'sf': {'dg': true, 'gg': true},
+        'rfsf': {'dg': false, 'gg': true},
+        'sfc': {'dg': true, 'gg': true},
+      },
+      'odds': {
+        'sf': {'1': 1.85, '2': 1.95},
+        'rfsf': {'1': 1.9, '2': 1.9},
+        'sfc': {'01': 7.0, '11': 8.5},
+      },
+      'sale_status': 'open',
+      'sale_status_label': '在售',
+      'remaining_seconds': 1800,
+      'closed': false,
+    });
+    expect(m.processId, 'LQ-20261114-001');
+    expect(m.matchNum, '周五301');
+    expect(m.homeName, '湖人');
+    expect(m.awayName, '勇士');
+    expect(m.handicap, -5.5);
+    expect(m.handicapText, '-5.5');
+    expect(m.presetTotalText, '219.5');
+    expect(m.kickoffText, '11-14 11:30');
+    expect(m.kdg, isTrue);
+    expect(m.remainingSeconds, 1800);
+    expect(m.saleStatus, 'open');
+    expect(m.subactive['sf'], isA<Map>());
+    expect(m.odds['sf'], isA<Map>());
+  });
+
+  test('JclqMatchListPage parses matches with option order and dates', () {
+    final page = JclqMatchListPage.fromJson({
+      'play': 'dg',
+      'count': 1,
+      'matches': [
+        {
+          'process_id': 'LQ-001',
+          'league_name': 'NBA',
+          'home_name': 'A',
+          'away_name': 'B',
+        }
+      ],
+      'option_order': ['2', '1'],
+      'dates': ['2026-11-14', '2026-11-13'],
+    });
+    expect(page.play, 'dg');
+    expect(page.count, 1);
+    expect(page.matches, hasLength(1));
+    expect(page.matches.first.leagueName, 'NBA');
+    expect(page.optionOrder, ['2', '1']);
+    expect(page.dates, ['2026-11-14', '2026-11-13']);
+  });
+
+  test('JclqSpChangePage and JclqSummary parse payload', () {
+    final sp = JclqSpChangePage.fromJson({
+      'changes': [
+        {
+          'id': 'C1',
+          'match_num': '周五301',
+          'home_name': '湖人',
+          'away_name': '勇士',
+          'play': 'sf',
+          'option': '1',
+          'old_sp': 1.85,
+          'new_sp': 2.0,
+          'change_pct': 0.081,
+          'alert': true,
+          'detected_at': '2026-11-14T11:00:00',
+        }
+      ],
+      'count': 1,
+      'threshold': 0.2,
+      'note': '仅供分析',
+    });
+    expect(sp.changes, hasLength(1));
+    expect(sp.changes.first.alert, isTrue);
+    expect(sp.changes.first.newSp, 2.0);
+    expect(sp.threshold, 0.2);
+
+    final summary = JclqSummary.fromJson({
+      'process_date': '2026-11-14',
+      'total_matches': 10,
+      'ended_matches': 3,
+      'ended_with_result': 2,
+      'result_coverage': 0.2,
+      'kdg_matches': 4,
+      'avg_handicap': -3.5,
+      'play_coverage': {'sf': 10, 'rfsf': 9},
+      'by_status': {'open': 7, 'ended': 3},
+      'by_league': [
+        ['NBA', 6],
+        ['CBA', 4],
+      ],
+    });
+    expect(summary.totalMatches, 10);
+    expect(summary.avgHandicap, -3.5);
+    expect(summary.playCoverage['sf'], 10);
+    expect(summary.byLeague, hasLength(2));
   });
 }

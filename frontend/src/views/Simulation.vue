@@ -1281,7 +1281,7 @@ function buildHeatOption() {
 
 function renderHeatChart() {
   renderHeat()
-  // 点击热力图单元格选中比分（主队进球-客队进球 → 竞彩比分键 "h:a"）
+  // 点击热力图单元格选中比分（主队进球-客队进球 → 体育竞彩比分键 "h:a"）
   if (heatChart.value) {
     heatChart.value.off('click')
     heatChart.value.on('click', (p) => {

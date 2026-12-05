@@ -3,6 +3,7 @@ from .crud import (
     UserService, FavoriteService, FollowService, HistoryService, PreferenceService,
     ModelService, RiskService, StandingService, ScorerService, TrendService,
     CrawlLogService, PlayerService, MatchPlayerStatService, MatchTeamStatService,
-    ExpertService, NewsService, CouponService, SimulationPickService
+    ExpertService, NewsService, CouponService, SimulationPickService,
+    AppReleaseService,
 )
 from .crawler_service import CrawlerService, crawler_service

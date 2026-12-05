@@ -453,6 +453,7 @@ def _init_roles_permissions(db):
         {"name": "领券中心", "code": "coupon:view", "type": "menu", "parent_id": 0, "path": "", "icon": "🎟️", "sort_order": 12, "description": "优惠券列表与领取"},
         {"name": "领取优惠券", "code": "coupon:claim", "type": "button", "parent_id": 0, "path": "", "icon": "", "sort_order": 13, "description": "领取优惠券"},
         {"name": "模拟选号", "code": "simulation:pick", "type": "menu", "parent_id": 0, "path": "", "icon": "🎲", "sort_order": 14, "description": "模拟选号单（只落 simulation_picks，不写 predictions）"},
+        {"name": "App发布版本", "code": "release:manage", "type": "button", "parent_id": 0, "path": "", "icon": "", "sort_order": 15, "description": "App 发版登记（打包脚本上报）"},
     ]
 
     for perm_data in permissions:
@@ -561,7 +562,8 @@ def _init_roles_permissions(db):
                 perm_map["news:view"],
                 perm_map["coupon:view"],
                 perm_map["coupon:claim"],
-                perm_map["simulation:pick"]
+                perm_map["simulation:pick"],
+                perm_map["release:manage"]
             ]
         },
         {
@@ -592,7 +594,8 @@ def _init_roles_permissions(db):
                 perm_map["news:view"],
                 perm_map["coupon:view"],
                 perm_map["coupon:claim"],
-                perm_map["simulation:pick"]
+                perm_map["simulation:pick"],
+                perm_map["release:manage"]
             ]
         },
         {

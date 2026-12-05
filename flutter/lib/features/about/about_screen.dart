@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/config.dart';
 import '../../core/theme.dart';
@@ -33,6 +34,12 @@ class AboutScreen extends StatelessWidget {
                   Text(
                     '版本 ${AppConfig.appVersion}',
                     style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    onPressed: () => context.push('/releases'),
+                    icon: const Icon(Icons.history, size: 18),
+                    label: const Text('历史版本'),
                   ),
                   const SizedBox(height: 4),
                   Text(

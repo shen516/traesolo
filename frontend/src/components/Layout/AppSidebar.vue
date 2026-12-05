@@ -78,13 +78,17 @@ const allMenuGroups = [
     ],
   },
   {
-    label: '竞彩足球',
+    label: '体育竞彩足球',
     items: [
-      { path: '/jingcai-live', label: '竞彩比分', icon: '📋', perms: ['match:jingcai_live', 'jingcai:manage', 'match:manage'] },
-      { path: '/jingcai', label: '竞彩分析', icon: '🎯', perms: ['match:jingcai_bf', 'match:jingcai_bf_history', 'jingcai:manage', 'match:upcoming', 'match:finished', 'match:manage'] },
+      { path: '/jingcai-live', label: '体育竞彩比分', icon: '📋', perms: ['match:jingcai_live', 'jingcai:manage', 'match:manage'] },
+      { path: '/jingcai', label: '体育竞彩分析', icon: '🎯', perms: ['match:jingcai_bf', 'match:jingcai_bf_history', 'jingcai:manage', 'match:upcoming', 'match:finished', 'match:manage'] },
       { path: '/jingcai-bf-summary', label: '分析汇总', icon: '📈', perms: ['match:jingcai_bf_summary', 'jingcai:manage', 'match:jingcai_bf_history', 'match:finished', 'match:manage'] },
-      // 竞彩足球全玩法列表（trade.500.com/jczq，视图内可切换 单关/胜平负/让球/混合过关/比分/进球数/半全场）
+      // 体育竞彩足球全玩法列表（trade.500.com/jczq，视图内可切换 单关/胜平负/让球/混合过关/比分/进球数/半全场）
       { path: '/jingcai-trade', label: '竞足列表', icon: '🎫', perms: ['jingcai:config', 'jingcai:manage', 'match:jingcai_bf'] },
+      // 体育竞彩篮球全玩法列表（trade.500.com/jclq，视图内可切换 单关/混合过关/胜负/让分胜负/大小分/胜分差）
+      { path: '/jingcai-lq-trade', label: '竞篮列表', icon: '🏀', perms: ['match:jingcai_lq_trade', 'jingcai:manage', 'match:jingcai_lq'] },
+      // 体育竞彩篮球预测模型（市场赔率反推 + 历史赛果校准，全玩法概率）
+      { path: '/jingcai-lq-prediction', label: '竞篮预测', icon: '📊', perms: ['match:jingcai_lq_prediction', 'jingcai:manage', 'match:jingcai_lq'] },
     ],
   },
   {

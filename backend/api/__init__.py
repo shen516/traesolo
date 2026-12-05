@@ -31,6 +31,7 @@ from .experts import router as experts_router
 from .news import router as news_router
 from .coupons import router as coupons_router
 from .simulation_pick import router as simulation_pick_router
+from .app_releases import router as app_releases_router
 
 router.include_router(auth_router, prefix="/auth", tags=["Auth"])
 router.include_router(leagues_router, prefix="/leagues", tags=["Leagues"])
@@ -60,3 +61,4 @@ router.include_router(experts_router, prefix="/experts", tags=["Experts"])
 router.include_router(news_router, prefix="/news", tags=["News"])
 router.include_router(coupons_router, prefix="/coupons", tags=["Coupons"])
 router.include_router(simulation_pick_router, prefix="/simulation-picks", tags=["SimulationPicks"])
+router.include_router(app_releases_router, prefix="/app-releases", tags=["AppReleases"])

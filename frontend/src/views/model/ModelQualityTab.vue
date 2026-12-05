@@ -83,6 +83,15 @@
             <b>{{ qualityData.totals?.player_stats_coverage_pct ?? '-' }}%</b>
             <span class="qk-sub">{{ qualityData.totals?.matches_with_player_stats }}/{{ qualityData.totals?.finished_matches }} 场</span>
           </div>
+          <div class="qk" v-if="qualityData.cross_source?.compared_teams > 0">
+            <span class="qk-label">双源射门一致率</span>
+            <b>{{ qualityData.cross_source?.shots_exact_pct ?? '-' }}%</b>
+            <span class="qk-sub">
+              射正 {{ qualityData.cross_source?.sot_exact_pct ?? '-' }}%
+              · 均差 {{ qualityData.cross_source?.avg_shots_diff ?? '-' }}
+              · {{ qualityData.cross_source?.compared_teams }} 队
+            </span>
+          </div>
           <div class="qk">
             <span class="qk-label">完赛环境覆盖</span>
             <b>{{ qualityData.totals?.env_finished_pct ?? '-' }}%</b>

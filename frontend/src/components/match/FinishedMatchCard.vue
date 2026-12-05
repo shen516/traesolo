@@ -155,7 +155,7 @@ const oddsTags = computed(() => {
       key: 'mkt',
       text: `市场${a.marketTendencyLabel}`,
       cls: marketTendencyTagClass(a.marketTendency),
-      title: a.overroundPct != null ? `抽水约 ${Number(a.overroundPct).toFixed(1)}%` : '竞彩隐含倾向',
+      title: a.overroundPct != null ? `抽水约 ${Number(a.overroundPct).toFixed(1)}%` : '体育竞彩隐含倾向',
     })
   }
   if (a.deltaLevel && a.maxAbsDeltaPct != null) {

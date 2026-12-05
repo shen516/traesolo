@@ -33,3 +33,6 @@ RequireExpertRead = Depends(require_permissions("expert:view"))
 RequireNewsRead = Depends(require_permissions("news:view"))
 RequireCouponRead = Depends(require_permissions("coupon:view", "coupon:claim"))
 RequireSimulationPick = Depends(require_permissions("simulation:pick"))
+
+# --- App 发布版本 ---
+RequireReleaseManage = Depends(require_permissions("release:manage"))
