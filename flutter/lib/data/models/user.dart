@@ -62,6 +62,47 @@ class UserProfile {
   }
 }
 
+/// 用户偏好（对应后端 GET/PUT /api/v1/users/{id}/preferences）。
+class UserPreferences {
+  const UserPreferences({
+    required this.pushNotification,
+    required this.refreshRate,
+    required this.defaultLeagueId,
+    required this.theme,
+    required this.language,
+  });
+
+  final bool pushNotification;
+  final String refreshRate; // realtime|5min|15min|30min|1hour
+  final String defaultLeagueId;
+  final String theme;
+  final String language;
+
+  factory UserPreferences.fromJson(Map<String, dynamic> json) {
+    return UserPreferences(
+      pushNotification: json['push_notification'] == true,
+      refreshRate: (json['refresh_rate'] ?? '15min').toString(),
+      defaultLeagueId: (json['default_league_id'] ?? '').toString(),
+      theme: (json['theme'] ?? 'dark').toString(),
+      language: (json['language'] ?? 'zh-CN').toString(),
+    );
+  }
+
+  UserPreferences copyWith({
+    bool? pushNotification,
+    String? refreshRate,
+    String? defaultLeagueId,
+  }) {
+    return UserPreferences(
+      pushNotification: pushNotification ?? this.pushNotification,
+      refreshRate: refreshRate ?? this.refreshRate,
+      defaultLeagueId: defaultLeagueId ?? this.defaultLeagueId,
+      theme: theme,
+      language: language,
+    );
+  }
+}
+
 class CaptchaPayload {
   const CaptchaPayload({
     required this.captchaId,

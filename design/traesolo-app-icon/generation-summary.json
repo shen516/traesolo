@@ -1,0 +1,29 @@
+{
+  "skill": {
+    "name": "solo-graphic-generation",
+    "version": "2026.10.13.09.48.16",
+    "release": "canonical-image-node-append-plugin-0.1.3"
+  },
+  "requestedSize": "1024×1024（推荐）",
+  "actualToolImageSize": "2048x2048",
+  "sizeChangeConfirmation": "用户明确选择“2048生成+导出1024（推荐）”，同意生成 2048×2048 母版并额外导出 1024×1024 PNG。",
+  "generatedImageCount": 1,
+  "registeredAssetCount": 2,
+  "assets": [
+    {
+      "filename": "traesolo-app-icon-master.jpg",
+      "title": "TraeSolo 图标高清母版",
+      "intendedSize": "2048x2048",
+      "status": "generated",
+      "canvasNodeId": "image-001"
+    },
+    {
+      "filename": "traesolo-app-icon-1024.png",
+      "title": "TraeSolo APP 图标 1024×1024",
+      "intendedSize": "1024x1024",
+      "status": "exported_and_verified",
+      "canvasNodeId": "image-002"
+    }
+  ],
+  "validation": "passed"
+}

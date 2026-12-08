@@ -16,6 +16,7 @@ import '../data/api/scorer_api.dart';
 import '../data/api/simulation_api.dart';
 import '../data/api/standing_api.dart';
 import '../data/api/team_api.dart';
+import '../data/api/user_api.dart';
 import '../data/repositories/auth_repository.dart';
 import '../data/repositories/content_repository.dart';
 import '../data/repositories/data_repository.dart';
@@ -32,7 +33,9 @@ import '../data/repositories/release_repository.dart';
 import '../data/models/release.dart';
 import '../data/repositories/simulation_repository.dart';
 import '../data/repositories/team_repository.dart';
+import '../data/repositories/user_repository.dart';
 import '../data/session_store.dart';
+import '../features/auth/auth_state.dart';
 import 'network/api_client.dart';
 import 'notification/firebase_bootstrap.dart';
 import 'notification/push_gateway.dart';
@@ -169,4 +172,18 @@ final pushRepositoryProvider = Provider<PushRepository>((ref) {
     PushApi(ref.watch(apiClientProvider)),
     ref.watch(pushGatewayProvider),
   );
+});
+
+final userRepositoryProvider = Provider<UserRepository>((ref) {
+  return UserRepository(UserApi(ref.watch(apiClientProvider)));
+});
+
+/// 当前登录用户偏好（保存后 invalidate 刷新）。
+final userPreferencesProvider = FutureProvider.autoDispose((ref) async {
+  final auth = ref.watch(authProvider);
+  final userId = auth.user?.id;
+  if (userId is int) {
+    return ref.watch(userRepositoryProvider).getPreferences(userId);
+  }
+  throw StateError('未登录');
 });

@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'data/models/simulation.dart';
 import 'features/about/about_screen.dart';
 import 'features/about/release_history_screen.dart';
 import 'features/auth/auth_state.dart';
 import 'features/auth/change_password_screen.dart';
 import 'features/auth/login_screen.dart';
+import 'features/bets/bet_detail_screen.dart';
 import 'features/bets/my_simulation_bets_screen.dart';
 import 'features/community/community_screen.dart';
 import 'features/content/coupons_screen.dart';
@@ -24,7 +26,9 @@ import 'features/match_detail/match_detail_screen.dart';
 import 'features/matches/matches_screen.dart';
 import 'features/profile/notification_settings_screen.dart';
 import 'features/profile/profile_screen.dart';
+import 'features/predictions/prediction_list_screen.dart';
 import 'features/score/score_screen.dart';
+import 'features/settings/settings_screen.dart';
 import 'features/shell/main_shell.dart';
 import 'features/team_detail/team_detail_screen.dart';
 
@@ -97,10 +101,36 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootKey,
         builder: (context, state) => const MySimulationBetsScreen(),
       ),
+      // 方案（模拟投注单）详情；串关整组由列表页 extra 传入
+      GoRoute(
+        path: '/bets/:id',
+        parentNavigatorKey: _rootKey,
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          final extra = state.extra;
+          return BetDetailScreen(
+            betId: id,
+            initialLegs:
+                extra is List<SimulationBet> ? extra : const <SimulationBet>[],
+          );
+        },
+      ),
+      // 赛事预测列表（浅色主题，对齐 design/赛事预测.png）
+      GoRoute(
+        path: '/predictions',
+        parentNavigatorKey: _rootKey,
+        builder: (context, state) => const PredictionListScreen(),
+      ),
       GoRoute(
         path: '/notification-settings',
         parentNavigatorKey: _rootKey,
         builder: (context, state) => const NotificationSettingsScreen(),
+      ),
+      // 设置聚合页（浅色主题，对齐 design/设置.png）
+      GoRoute(
+        path: '/settings',
+        parentNavigatorKey: _rootKey,
+        builder: (context, state) => const SettingsScreen(),
       ),
       // 竞彩篮球全玩法列表（从竞彩 tab 内入口进入，顶层路由）
       GoRoute(

@@ -326,8 +326,11 @@ class _BetGroup extends StatelessWidget {
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => context.push('/bets/${first.id}', extra: group),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -409,6 +412,7 @@ class _BetGroup extends StatelessWidget {
               ],
             ),
           ],
+        ),
         ),
       ),
     );

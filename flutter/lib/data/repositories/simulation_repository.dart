@@ -81,6 +81,8 @@ class SimulationRepository {
   }) =>
       _api.createParlay(legs: legs, stake: stake, multiple: multiple);
 
+  Future<SimulationBet> getBet(int betId) => _api.getBet(betId);
+
   Future<SimulationBetStats> betStats() => _api.betStats();
 
   Future<SimulationBet> voidBet(int betId) => _api.voidBet(betId);

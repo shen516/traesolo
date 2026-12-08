@@ -21,6 +21,73 @@ class AppColors {
   static const orange = Color(0xFFFFB14A);
 }
 
+/// 浅色主题令牌：对齐 `design/赛事预测APP UI 规范.png`（主蓝 #2F6BFF、浅底 #F5F7FA）。
+/// 仅用于按设计稿还原的新页面（局部 Theme 包裹），不改动全站深色 AppColors。
+class LightColors {
+  LightColors._();
+
+  static const primary = Color(0xFF2F6BFF);
+  static const primarySoft = Color(0xFF5F8FFF);
+  static const bg = Color(0xFFF5F7FA);
+  static const card = Color(0xFFFFFFFF);
+  static const textPrimary = Color(0xFF1F2937);
+  static const textSecondary = Color(0xFF6B7280);
+  static const border = Color(0xFFE5E7EB);
+
+  static const green = Color(0xFF22C55E);
+  static const red = Color(0xFFEF4444);
+  static const orange = Color(0xFFF59E0B);
+}
+
+/// 浅色页面主题：新页面用 `Theme(data: buildLightPageTheme(), child: ...)` 包裹。
+ThemeData buildLightPageTheme() {
+  final base = ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.light,
+    scaffoldBackgroundColor: LightColors.bg,
+    colorScheme: const ColorScheme.light(
+      primary: LightColors.primary,
+      secondary: LightColors.primarySoft,
+      surface: LightColors.card,
+      error: LightColors.red,
+      onPrimary: Colors.white,
+      onSurface: LightColors.textPrimary,
+    ),
+  );
+
+  return base.copyWith(
+    appBarTheme: const AppBarTheme(
+      backgroundColor: LightColors.card,
+      foregroundColor: LightColors.textPrimary,
+      elevation: 0,
+      centerTitle: true,
+      surfaceTintColor: Colors.transparent,
+    ),
+    cardTheme: CardThemeData(
+      color: LightColors.card,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: LightColors.border),
+      ),
+    ),
+    chipTheme: base.chipTheme.copyWith(
+      backgroundColor: LightColors.card,
+      selectedColor: LightColors.primary,
+      side: const BorderSide(color: LightColors.border),
+      labelStyle: const TextStyle(color: LightColors.textSecondary, fontSize: 12),
+      secondaryLabelStyle: const TextStyle(color: Colors.white, fontSize: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    ),
+    dividerColor: LightColors.border,
+    textTheme: base.textTheme.apply(
+      bodyColor: LightColors.textPrimary,
+      displayColor: LightColors.textPrimary,
+    ),
+  );
+}
+
 ThemeData buildAppTheme() {
   final base = ThemeData(
     useMaterial3: true,

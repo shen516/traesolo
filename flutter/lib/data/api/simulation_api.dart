@@ -137,6 +137,15 @@ class SimulationApi {
     return ParlayCreateResult.fromJson(data);
   }
 
+  /// 单张模拟投注单详情。需 simulation:view。
+  Future<SimulationBet> getBet(int betId) async {
+    final data = await _client.get<Map<String, dynamic>>(
+      '/simulation/bets/$betId',
+      parser: (raw) => Map<String, dynamic>.from(raw as Map),
+    );
+    return SimulationBet.fromJson(data);
+  }
+
   /// 累计模拟盈亏统计。需 simulation:view。
   Future<SimulationBetStats> betStats() async {
     final data = await _client.get<Map<String, dynamic>>(

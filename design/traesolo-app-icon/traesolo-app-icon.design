@@ -1,0 +1,37 @@
+{
+  "data": [
+    {
+      "id": "image-001",
+      "title": "TraeSolo 图标高清母版",
+      "type": "image",
+      "version": 1,
+      "createdAt": 1796515484638,
+      "devMetadata": {
+        "imageSrc": "assets/traesolo-app-icon-master.jpg"
+      },
+      "canvasData": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "image-002",
+      "title": "TraeSolo APP 图标 1024×1024",
+      "type": "image",
+      "version": 1,
+      "createdAt": 1796515484639,
+      "devMetadata": {
+        "imageSrc": "assets/traesolo-app-icon-1024.png"
+      },
+      "canvasData": {
+        "x": 0,
+        "y": 0
+      }
+    }
+  ],
+  "config": {
+    "autoLayout": true,
+    "deviceType": "freeSize",
+    "projectName": "TraeSolo APP 图标"
+  }
+}

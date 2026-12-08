@@ -108,6 +108,17 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
+                  leading: const Icon(Icons.settings_outlined, color: AppColors.blue),
+                  title: const Text('设置'),
+                  subtitle: const Text(
+                    '账号 / 数据偏好 / 关于',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/settings'),
+                ),
+                const Divider(height: 1),
+                ListTile(
                   leading: const Icon(Icons.info_outline, color: AppColors.gold),
                   title: const Text('关于与免责声明'),
                   subtitle: Text(

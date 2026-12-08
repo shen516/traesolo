@@ -347,6 +347,17 @@ class _HotMatchesSection extends ConsumerWidget {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
               ),
             ),
+            TextButton(
+              onPressed: () => context.push('/predictions'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('赛事预测 ›', style: TextStyle(fontSize: 12)),
+            ),
+            const SizedBox(width: 8),
             SegmentedButton<String>(
               segments: const [
                 ButtonSegment(value: 'football', label: Text('足球')),
