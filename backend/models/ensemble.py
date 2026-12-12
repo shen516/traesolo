@@ -1,6 +1,11 @@
 """多模型融合 - 加权组合 ELO + 泊松 + xG + 蒙特卡洛"""
+import logging
+
 import yaml
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
 from .poisson_model import PoissonModel
 from .elo_model import EloModel
 from .monte_carlo import MonteCarloSimulator
@@ -420,7 +425,8 @@ class EnsembleModel:
                 weather=None, temperature=None, pitch_condition=None,
                 lambda_override=None, xg_lambda_override=None,
                 poisson_home_advantage=None, poisson_rho=None, simulations=None, seed=None,
-                max_goals=None, detailed_mc=False, market_probs=None):
+                max_goals=None, detailed_mc=False, market_probs=None,
+                db=None, match_id=None):
         """
         完整预测流程:
         1. 泊松  2. ELO  3. xG  4. 蒙特卡洛  5. 加权融合（权重归一化）
@@ -436,6 +442,8 @@ class EnsembleModel:
         - simulations / seed: 蒙特卡洛次数与种子
         - max_goals: 比分矩阵上限（detailed_mc 时生效）
         - detailed_mc: True 时用 simulate_detailed 输出 mc_detailed
+        db / match_id: 传入数据库会话时启用数据场景路由（Phase B 仅 S1/S5 生效，
+        其余场景只由落库侧影子记录）；None（模拟、训练重放）时跳过，行为不变。
         """
         home = home_params or self._get_team_params(home_team)
         away = away_params or self._get_team_params(away_team)
@@ -605,28 +613,70 @@ class EnsembleModel:
             })
             warnings.append("xG 样本不足，已将 xG 权重并入泊松路径")
 
+        # 数据场景路由（Phase B，仅 effective=true 的场景实际生效）：
+        # 命中 S1/S5 时在融合前按 apply_scenario_weights 调整权重；其余场景只由
+        # 落库侧 attach_shadow_scenario 影子记录，不触碰权重。db 为空（模拟、
+        # 训练重放、直连单测）时完全跳过，行为与改造前一致；识别失败只告警不改权重。
+        weights_base = None
+        if db is not None:
+            try:
+                from services.prediction_scenario import (
+                    apply_scenario_weights,
+                    build_match_context,
+                    detect_scenario,
+                    load_scenario_cfg,
+                )
+
+                sc_cfg = load_scenario_cfg()
+                if sc_cfg.get("enabled", False):
+                    sc_ctx = build_match_context(
+                        db, home_team, away_team,
+                        {
+                            "league_id": lid,
+                            "xg_coverage": xg_coverage,
+                            "components": {
+                                "market": {
+                                    "available": mkt is not None and self.market_odds_enabled,
+                                }
+                            },
+                        },
+                        match_id=match_id,
+                    )
+                    sc_tag = detect_scenario(sc_ctx)
+                    sc_per = (sc_cfg.get("scenarios") or {}).get(sc_tag.value) or {}
+                    if sc_per.get("effective", False):
+                        # 调整前权重：随结果记录（weights_base），供影子对比防双应用
+                        weights_base = dict(w)
+                        adjusted = apply_scenario_weights(weights_base, sc_tag, sc_per)
+                        if adjusted:
+                            w = adjusted
+            except Exception as e:
+                logger.warning("场景路由失败，使用原始权重: %s", e)
+
         mkt_h = mkt["home"] if mkt else 0.0
         mkt_d = mkt["draw"] if mkt else 0.0
         mkt_a = mkt["away"] if mkt else 0.0
+        # 场景路由可能剔除成员（键缺失视为 0），故统一 .get 取键；
+        # 当前生效场景（S1/S5）权重键完整或仅缺 market，与原直接取键等价
         final_home_win = (
-            w["poisson"] * poisson_result["home_win_prob"]
-            + w["elo"] * elo_result["home_win_prob"]
-            + w["xg"] * xg_result["home_win_prob"]
-            + w["monte_carlo"] * mc_result["home_win_prob"]
+            w.get("poisson", 0) * poisson_result["home_win_prob"]
+            + w.get("elo", 0) * elo_result["home_win_prob"]
+            + w.get("xg", 0) * xg_result["home_win_prob"]
+            + w.get("monte_carlo", 0) * mc_result["home_win_prob"]
             + w.get("market", 0) * mkt_h
         )
         final_away_win = (
-            w["poisson"] * poisson_result["away_win_prob"]
-            + w["elo"] * elo_result["away_win_prob"]
-            + w["xg"] * xg_result["away_win_prob"]
-            + w["monte_carlo"] * mc_result["away_win_prob"]
+            w.get("poisson", 0) * poisson_result["away_win_prob"]
+            + w.get("elo", 0) * elo_result["away_win_prob"]
+            + w.get("xg", 0) * xg_result["away_win_prob"]
+            + w.get("monte_carlo", 0) * mc_result["away_win_prob"]
             + w.get("market", 0) * mkt_a
         )
         final_draw = (
-            w["poisson"] * poisson_result.get("draw_prob", 0)
-            + w["elo"] * elo_result["draw_prob"]
-            + w["xg"] * xg_result.get("draw_prob", 0)
-            + w["monte_carlo"] * mc_result["draw_prob"]
+            w.get("poisson", 0) * poisson_result.get("draw_prob", 0)
+            + w.get("elo", 0) * elo_result["draw_prob"]
+            + w.get("xg", 0) * xg_result.get("draw_prob", 0)
+            + w.get("monte_carlo", 0) * mc_result["draw_prob"]
             + w.get("market", 0) * mkt_d
         )
         # 若泊松未显式给平局，用残差补齐后再归一
@@ -813,6 +863,9 @@ class EnsembleModel:
                 "away_win_prob": round(final_away_win, 4),
                 "weights_used": {k: round(v, 4) for k, v in w.items()},
                 "weight_source": weight_source,
+                # 场景生效时记录调整前权重（影子对比 base，防场景调制双应用）
+                **({"weights_base": {k: round(v, 4) for k, v in weights_base.items()}}
+                   if weights_base is not None else {}),
             },
             "components": {
                 "poisson": {
@@ -921,6 +974,8 @@ class EnsembleModel:
             temperature=temperature,
             pitch_condition=pitch_condition,
             market_probs=market_probs,
+            db=db,
+            match_id=match_id,
         )
         if prior_meta:
             result["soft_priors"] = prior_meta

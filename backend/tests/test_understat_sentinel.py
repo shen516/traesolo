@@ -118,11 +118,12 @@ def test_task_total_count_grows():
     from services.task_registry import RETIRED_TASK_IDS
 
     defs = get_task_definitions(MagicMock()) + get_system_task_definitions()
-    assert len(defs) == 39
+    assert len(defs) == 40
     ids = {t[0] for t in defs}
     assert "understat_sentinel" in ids
     assert "understat_team_xg_crawl" in ids
     assert "jclq_prediction_calc" in ids
+    assert "scenario_quality_check" in ids
     assert "jclq_team_stats_crawl" in ids
     assert "content_sync" in ids
     assert not (ids & RETIRED_TASK_IDS)

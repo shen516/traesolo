@@ -89,6 +89,68 @@ ensemble:
   analysis_scenarios:
     enabled: true
     apply_primary: true   # true=顶栏结论用自动选中的场景；false=始终整合版
+  # 数据场景自适应：识别 + 权重路由（见 DOC/2026-12-11 数据场景自适应模型选择方案.md）。
+  # effective=false：仅影子落库（predictions.scenario / shadow_weights），融合输出不变；
+  # effective=true：场景在融合前实际调整权重（Phase B 仅 S1/S5 生效，其余保持影子）。
+  scenarios:
+    enabled: true
+    # 场景识别阈值（Phase A 近似判据，见 services/prediction_scenario.py docstring）
+    thresholds:
+      min_team_history: 10         # S0：任一队历史完赛场次 < 此值
+      min_league_samples: 20       # S4：联赛完赛场次 < 此值
+      xg_coverage_threshold: 0.8   # S3：xG 覆盖率 ≥ 此值视为完备
+    # 各场景权重路由配置（enabled_models 过滤 → weight_modifiers 乘性调制 → 重归一 → clamp）
+    scenarios:
+      S0:
+        label: 新队/小样本
+        enabled_models: [elo, poisson, monte_carlo]
+        weight_modifiers: {elo: 1.4, poisson: 0.8, monte_carlo: 0.8}
+        fallback: {elo: 0.45, poisson: 0.35, monte_carlo: 0.20}
+        min_samples: 10
+        effective: false
+      S1:
+        label: 无赔率常规场
+        enabled_models: [elo, poisson, xg, monte_carlo]
+        weight_modifiers: {}
+        fallback: {}
+        min_samples: 0
+        effective: true
+      S2:
+        label: 有赔率常规场
+        enabled_models: [elo, poisson, xg, monte_carlo, market]
+        weight_modifiers: {}
+        fallback: {}
+        min_samples: 0
+        effective: false
+      S3:
+        label: xG 数据完备
+        enabled_models: [elo, poisson, xg, monte_carlo, market]
+        weight_modifiers: {xg: 1.3}
+        fallback: {}
+        min_samples: 0
+        effective: false
+      S4:
+        label: 小联赛低样本
+        enabled_models: [elo, poisson, xg, monte_carlo, market]
+        weight_modifiers: {}
+        fallback: {}
+        min_samples: 20
+        effective: false
+      S5:
+        label: 采集降级
+        # 降级剔除语义：xG（统计采集超龄）与市场（赔率采集不稳）路剔除（权重置 0），
+        # elo/poisson/mc 保持 1.0 并重归一；全 0 成员不参与调制
+        enabled_models: [elo, poisson, xg, monte_carlo, market]
+        weight_modifiers: {market: 0.0, xg: 0.0}
+        fallback: {elo: 0.50, poisson: 0.35, monte_carlo: 0.15}
+        min_samples: 0
+        effective: true
+    # Phase D 分场景质量看板与 SLA 降级告警参数
+    quality:
+      window_days: 30              # 滚动窗口天数
+      min_samples: 20              # 场景内最小样本门槛（低于不告警）
+      degradation_threshold: 0.20  # 场景 RPS 相对全局加权均值恶化 ≥20% 触发告警
+      alert_dedup_hours: 48        # 同场景告警去重窗口（小时）
 
 # 竞篮近期状态因子（M8 阶段1）：从 jclq_match_odds 既有赛果派生主客近 N 场
 # 得失分/胜负率，对主胜概率做 tanh 压缩微调（仅后端计算，不构成投注建议）。

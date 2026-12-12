@@ -117,6 +117,11 @@ def predict_for_match(db, match, *, recalculate: bool = False, use_cache: bool =
             result = apply_scenario_override(result, locked_id, locked=True)
 
     payload = payload_from_result(result, db)
+    # Phase A 影子模式：场景标签 + 影子权重只落库对比，不改变融合输出
+    from services.prediction_scenario import attach_shadow_scenario
+    attach_shadow_scenario(
+        db, match.home_team_id, match.away_team_id, result, payload, match_id=match.id
+    )
     saved = PredictionService.create_or_update(db, match.id, payload)
     api = PredictionService.to_api_dict(saved)
     prediction_cache.set(match.id, version, api)
@@ -232,6 +237,11 @@ def predict_teams(
     payload = payload_from_result(result, db)
     prediction_id = None
     if match_id and save:
+        # Phase A 影子模式：场景标签 + 影子权重只落库对比，不改变融合输出
+        from services.prediction_scenario import attach_shadow_scenario
+        attach_shadow_scenario(
+            db, home_team_id, away_team_id, result, payload, match_id=match_id
+        )
         saved = PredictionService.create_or_update(db, match_id, payload)
         prediction_id = saved.id
         api = PredictionService.to_api_dict(saved)

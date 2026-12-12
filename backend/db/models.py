@@ -576,6 +576,9 @@ class MatchPrediction(Base):
     analysis = Column(TEXT)
     score_matrix = Column(TEXT)
     meta_json = Column(TEXT)  # xG / 权重来源等扩展字段
+    # 数据场景自适应（Phase A 影子模式）：场景标签与影子对比权重，只记录不生效
+    scenario = Column(String(10))
+    shadow_weights = Column(TEXT)
     created_at = Column(TIMESTAMP, default=datetime.now)
     updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
 

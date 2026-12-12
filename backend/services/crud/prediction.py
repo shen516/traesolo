@@ -84,7 +84,7 @@ class PredictionService:
     def create(db: Session, data: dict):
         import json
         payload = dict(data)
-        for field in ("alt_scores", "key_variables", "score_matrix", "meta_json"):
+        for field in ("alt_scores", "key_variables", "score_matrix", "meta_json", "shadow_weights"):
             if field in payload and not isinstance(payload[field], str):
                 payload[field] = json.dumps(payload[field], ensure_ascii=False)
         prediction = MatchPrediction(**payload)
@@ -102,7 +102,7 @@ class PredictionService:
         """
         import json
         payload = dict(data)
-        for field in ("alt_scores", "key_variables", "score_matrix", "meta_json"):
+        for field in ("alt_scores", "key_variables", "score_matrix", "meta_json", "shadow_weights"):
             if field in payload and not isinstance(payload[field], str):
                 payload[field] = json.dumps(payload[field], ensure_ascii=False)
         payload.pop("match_id", None)

@@ -149,6 +149,9 @@ def match_model_components(match, ensemble, hyperparams: dict = None, state: dic
             "away": mc["away_win_prob"],
         },
         "league_id": lid,
+        # Phase C 分场景离线评估需要按队伍累计历史样本量（无前视计数）
+        "home_team_id": home_id,
+        "away_team_id": away_id,
     }
     # 市场路：赔率赛前已知，无前视风险；无赔率场不写 market 键（blend 时回退）
     if getattr(ensemble, "market_odds_enabled", True):

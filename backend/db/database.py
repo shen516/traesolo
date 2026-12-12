@@ -181,6 +181,9 @@ def ensure_schema(force: bool = False):
     })
     _add_columns("match_predictions", {
         "meta_json": "TEXT NULL",
+        # 数据场景自适应（Phase A 影子模式）：场景标签 + 影子对比权重 JSON
+        "scenario": "VARCHAR(10) NULL",
+        "shadow_weights": "TEXT NULL",
     })
     _add_columns("crawl_logs", {
         "log_file": "VARCHAR(500) NULL",

@@ -257,6 +257,7 @@ def get_system_task_definitions() -> List[Tuple[str, Callable, int, str, str, st
     )
     from services.understat_sentinel import probe_understat_availability
     from services.understat_team_xg_crawler import crawl_understat_team_xg
+    from services.scenario_quality_service import check_scenario_degradation
 
     def _understat_xg_task(*args, **kwargs):
         """系统任务包装：Understat 位置级 xG 采集（哨兵守卫内置）。"""
@@ -343,6 +344,14 @@ def get_system_task_definitions() -> List[Tuple[str, Callable, int, str, str, st
             "match",
             "Understat league 页 datesData 全季比赛级真实 xG 写 match_team_stats.xg（哨兵非 reachable 时早退不写库；默认每日 1 次）",
         ),
+        (
+            "scenario_quality_check",
+            check_scenario_degradation,
+            86400,
+            "分场景质量巡检",
+            "quality",
+            "各场景滚动窗口 RPS 恶化超阈值时写 RiskAlert（只读扫描 + 条件写告警，默认每日 1 次）",
+        ),
     ]
 
 
@@ -354,6 +363,7 @@ DEFAULT_ENABLED_TASK_IDS = frozenset({
     "subscription_expire_check",
     "understat_sentinel",
     "understat_team_xg_crawl",
+    "scenario_quality_check",
 })
 
 

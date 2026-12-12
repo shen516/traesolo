@@ -1115,6 +1115,16 @@ async def get_data_quality(db: Session = Depends(get_db)):
     return data_quality_service.overview(db)
 
 
+@router.get("/data-quality/scenario-quality")
+async def get_scenario_quality(
+    window_days: int = Query(30, ge=1, le=365),
+    db: Session = Depends(get_db),
+):
+    """分场景预测质量看板：按 scenario 分组的 RPS 统计（Phase D）。"""
+    from services.scenario_quality_service import scenario_quality_stats
+    return scenario_quality_stats(db, window_days=window_days)
+
+
 @router.get("/mapping-gaps/summary")
 async def get_mapping_gaps_summary(db: Session = Depends(get_db)):
     """映射缺口 KPI + 难映射球队（不含场次明细）。"""
