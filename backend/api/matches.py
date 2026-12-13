@@ -577,6 +577,12 @@ async def get_match(
         latest_pred = None
     from services.odds_analysis import attach_odds_analysis
     attach_odds_analysis(data, match=match, prediction=latest_pred, compact=False)
+    # 模型隐含赔率（公平赔率=1/概率，去水）：仅供与市场赔率做研究对照，不构成投注建议
+    try:
+        from services.model_odds_service import get_by_match, to_api_dict
+        data["model_odds"] = to_api_dict(get_by_match(db, match_id)) or None
+    except Exception:
+        data["model_odds"] = None
     return data
 
 

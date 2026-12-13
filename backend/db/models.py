@@ -585,6 +585,27 @@ class MatchPrediction(Base):
     match = relationship('Match', back_populates='predictions')
 
 
+class MatchModelOdds(Base):
+    """模型隐含赔率（公平赔率 = 1/概率，去水）。
+
+    由融合预测概率与比分矩阵换算，与市场赔率做研究对照用，
+    仅供学习/研究/数据分析，不构成投注建议。每场一行（重算覆盖）。
+    """
+    __tablename__ = 'match_model_odds'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    match_id = Column(String(50), ForeignKey('matches.id'), nullable=False, unique=True)
+    model_version = Column(String(20))
+    # 胜平负公平赔率 JSON：{"home": {"prob": 0.55, "odds": 1.82}, ...}
+    wdl_json = Column(TEXT)
+    # 大小球公平赔率 JSON：{"over_2.5": {...}, "under_2.5": {...}, ...}
+    totals_json = Column(TEXT)
+    # 常见比分公平赔率 JSON：[{"score": "2-1", "prob": 0.08, "odds": 12.5}, ...]
+    scores_json = Column(TEXT)
+    created_at = Column(TIMESTAMP, default=datetime.now)
+    updated_at = Column(TIMESTAMP, default=datetime.now, onupdate=datetime.now)
+
+
 class SimulationHistory(Base):
     """模拟预测历史（参数 + 结果摘要）。仅回看用，非正式预测记录。"""
     __tablename__ = 'simulation_history'

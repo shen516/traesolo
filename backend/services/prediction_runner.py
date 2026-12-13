@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 from services import ModelService, PredictionService
 from services.ensemble_registry import get_ensemble
 from services import prediction_cache
+
+logger = logging.getLogger(__name__)
 
 
 def current_model_version(db) -> str:
@@ -88,6 +91,15 @@ def _prev_scenario_lock(db, match_id: str):
     return sid, locked
 
 
+def _save_model_odds(db, match_id: str, result: dict, version: str):
+    """落库模型隐含赔率（研究对照用），失败不影响预测主流程。"""
+    try:
+        from services.model_odds_service import save_from_result
+        save_from_result(db, match_id, result, version)
+    except Exception as e:
+        logger.warning("模型隐含赔率落库失败 match=%s: %s", match_id, e)
+
+
 def predict_for_match(db, match, *, recalculate: bool = False, use_cache: bool = True, model=None) -> dict:
     """单场预测：优先 DB / Redis，必要时重算并落库。
 
@@ -123,6 +135,7 @@ def predict_for_match(db, match, *, recalculate: bool = False, use_cache: bool =
         db, match.home_team_id, match.away_team_id, result, payload, match_id=match.id
     )
     saved = PredictionService.create_or_update(db, match.id, payload)
+    _save_model_odds(db, match.id, result, version)
     api = PredictionService.to_api_dict(saved)
     prediction_cache.set(match.id, version, api)
     return api
@@ -192,6 +205,7 @@ def lock_match_scenario(db, match_id: str, scenario_id: str, *, lock: bool = Tru
     payload = payload_from_result(result, db)
     # 覆盖最新一条，避免锁定操作刷爆历史
     saved = PredictionService.create_or_update(db, match_id, payload, append_history=False)
+    _save_model_odds(db, match_id, result, existing.model_version or "v5.0.3")
     version = current_model_version(db)
     api_out = PredictionService.to_api_dict(saved)
     prediction_cache.invalidate_match(match_id)
@@ -243,6 +257,7 @@ def predict_teams(
             db, home_team_id, away_team_id, result, payload, match_id=match_id
         )
         saved = PredictionService.create_or_update(db, match_id, payload)
+        _save_model_odds(db, match_id, result, version)
         prediction_id = saved.id
         api = PredictionService.to_api_dict(saved)
         prediction_cache.set(match_id, version, api)
