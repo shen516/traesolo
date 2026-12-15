@@ -7,8 +7,10 @@ import '../../core/providers.dart';
 import '../../core/theme.dart';
 import '../../data/models/match.dart';
 import '../../widgets/team_logo.dart';
+import '../auth/auth_state.dart';
 import '../common/async_state_pane.dart';
 import '../common/paged_matches.dart';
+import '../jingcai/jclq_lq_trade_screen.dart';
 
 /// 玩法筛选标签（对应参考 APP 比分页筛选栏）
 enum ScoreFilter { all, hot, jingcai, zucai, single }
@@ -147,6 +149,9 @@ class ScoreScreen extends ConsumerStatefulWidget {
 class _ScoreScreenState extends ConsumerState<ScoreScreen> {
   late final ScrollController _scrollCtrl;
 
+  /// 当前球类：true=足球，false=篮球
+  bool _sport = true;
+
   @override
   void initState() {
     super.initState();
@@ -203,7 +208,7 @@ class _ScoreScreenState extends ConsumerState<ScoreScreen> {
       ),
       body: Column(
         children: [
-          // 足球/篮球切换
+          // 足球/篮球切换（对齐设计稿：比分区分足篮）
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: SegmentedButton<bool>(
@@ -211,137 +216,146 @@ class _ScoreScreenState extends ConsumerState<ScoreScreen> {
                 ButtonSegment(value: true, label: Text('足球')),
                 ButtonSegment(value: false, label: Text('篮球')),
               ],
-              selected: {true},
-              onSelectionChanged: (_) {},
+              selected: {_sport},
+              onSelectionChanged: (v) => setState(() => _sport = v.first),
               showSelectedIcon: false,
             ),
           ),
-          // 筛选标签
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: ScoreFilter.values.map((f) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(_filterLabel(f)),
-                      selected: filter == f,
-                      onSelected: (_) => ref.read(scoreFilterProvider.notifier).set(f),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-          ),
-          // 日期条
-          SizedBox(
-            height: 56,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              itemCount: _recentDays().length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, i) {
-                final d = _recentDays()[i];
-                final selected = d == date;
-                final isToday = d == _today();
-                return InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => ref.read(scoreDateProvider.notifier).setDate(d),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: selected ? AppColors.gold : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: selected ? AppColors.gold : AppColors.textMuted.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          d.substring(5),
-                          style: TextStyle(
-                            color: selected ? Colors.white : AppColors.textSecondary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          isToday ? '今天 ${_weekday(d)}' : _weekday(d),
-                          style: TextStyle(
-                            color: selected ? Colors.white : AppColors.textMuted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
           Expanded(
-            child: asyncList.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => AsyncStatePane.error(
-                error: e,
-                onRetry: () => ref.read(scoreListProvider.notifier).refresh(),
-              ),
-              data: (page) {
-                if (page.matches.isEmpty) {
-                  return AsyncStatePane.empty(
-                    message: '暂无赛事',
-                    onRetry: () => ref.read(scoreListProvider.notifier).refresh(),
-                  );
-                }
-                final groups = _groupByDate(page.matches);
-                final extra = page.loadingMore || page.hasMore ? 1 : 0;
-                return RefreshIndicator(
-                  onRefresh: () => ref.read(scoreListProvider.notifier).refresh(),
-                  child: ListView.separated(
-                    controller: _scrollCtrl,
-                    padding: const EdgeInsets.all(16),
-                    itemCount: groups.length + extra,
-                    separatorBuilder: (context, index) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      if (index >= groups.length) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Center(
-                            child: page.loadingMore
-                                ? const SizedBox(
-                                    width: 24, height: 24,
-                                    child: CircularProgressIndicator(strokeWidth: 2))
-                                : TextButton(
-                                    onPressed: () => ref.read(scoreListProvider.notifier).loadMore(),
-                                    child: const Text('加载更多'),
+            child: _sport
+                ? Column(
+                    children: [
+                      // 筛选标签
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: ScoreFilter.values.map((f) {
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text(_filterLabel(f)),
+                                  selected: filter == f,
+                                  onSelected: (_) => ref.read(scoreFilterProvider.notifier).set(f),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      ),
+                      // 日期条
+                      SizedBox(
+                        height: 56,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                          itemCount: _recentDays().length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (context, i) {
+                            final d = _recentDays()[i];
+                            final selected = d == date;
+                            final isToday = d == _today();
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => ref.read(scoreDateProvider.notifier).setDate(d),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: selected ? AppColors.gold : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: selected ? AppColors.gold : AppColors.textMuted.withValues(alpha: 0.4),
                                   ),
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      d.substring(5),
+                                      style: TextStyle(
+                                        color: selected ? Colors.white : AppColors.textSecondary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      isToday ? '今天 ${_weekday(d)}' : _weekday(d),
+                                      style: TextStyle(
+                                        color: selected ? Colors.white : AppColors.textMuted,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      Expanded(
+                        child: asyncList.when(
+                          loading: () => const Center(child: CircularProgressIndicator()),
+                          error: (e, _) => AsyncStatePane.error(
+                            error: e,
+                            onRetry: () => ref.read(scoreListProvider.notifier).refresh(),
                           ),
-                        );
-                      }
-                      final group = groups[index];
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Text(
-                              _groupHeader(group.date),
-                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                            ),
-                          ),
-                          ...group.matches.map((m) => _ScoreCard(match: m)),
-                        ],
-                      );
-                    },
-                  ),
-                );
-              },
-            ),
+                          data: (page) {
+                            if (page.matches.isEmpty) {
+                              return AsyncStatePane.empty(
+                                message: '暂无赛事',
+                                onRetry: () => ref.read(scoreListProvider.notifier).refresh(),
+                              );
+                            }
+                            final groups = _groupByDate(page.matches);
+                            final extra = page.loadingMore || page.hasMore ? 1 : 0;
+                            return RefreshIndicator(
+                              onRefresh: () => ref.read(scoreListProvider.notifier).refresh(),
+                              child: ListView.separated(
+                                controller: _scrollCtrl,
+                                padding: const EdgeInsets.all(16),
+                                itemCount: groups.length + extra,
+                                separatorBuilder: (context, index) => const SizedBox(height: 10),
+                                itemBuilder: (context, index) {
+                                  if (index >= groups.length) {
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 12),
+                                      child: Center(
+                                        child: page.loadingMore
+                                            ? const SizedBox(
+                                                width: 24, height: 24,
+                                                child: CircularProgressIndicator(strokeWidth: 2))
+                                            : TextButton(
+                                                onPressed: () => ref.read(scoreListProvider.notifier).loadMore(),
+                                                child: const Text('加载更多'),
+                                              ),
+                                      ),
+                                    );
+                                  }
+                                  final group = groups[index];
+                                  return Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 4),
+                                        child: Text(
+                                          _groupHeader(group.date),
+                                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                                        ),
+                                      ),
+                                      ...group.matches.map((m) => _ScoreCard(match: m)),
+                                    ],
+                                  );
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  )
+                // 篮球：嵌入竞篮列表（含权限门控）
+                : const _BasketballScorePane(),
           ),
         ],
       ),
@@ -473,5 +487,26 @@ class _ScoreCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 比分页-篮球面板：嵌入竞篮列表（自带权限门控）。
+class _BasketballScorePane extends ConsumerWidget {
+  const _BasketballScorePane();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authProvider);
+    if (!auth.canJingcaiLq) {
+      return AsyncStatePane.empty(
+        message: '当前账号无体育竞彩篮球分析权限。请联系管理员开通相关权限。',
+        action: TextButton.icon(
+          onPressed: () => context.push('/about'),
+          icon: const Icon(Icons.info_outline, size: 18),
+          label: const Text('查看关于与权限说明'),
+        ),
+      );
+    }
+    return const JclqLqTradeScreen(embedInTab: true);
   }
 }

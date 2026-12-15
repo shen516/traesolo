@@ -9,7 +9,10 @@ import '../auth/auth_state.dart';
 
 /// 我的模拟投注单列表（含统计卡、分组、筛选、作废）。
 class MySimulationBetsScreen extends ConsumerStatefulWidget {
-  const MySimulationBetsScreen({super.key});
+  const MySimulationBetsScreen({super.key, this.embedInTab = false});
+
+  /// true 时作为底部 Tab 嵌入：不显示 AppBar，标题由足篮切换容器提供。
+  final bool embedInTab;
 
   @override
   ConsumerState<MySimulationBetsScreen> createState() =>
@@ -103,41 +106,44 @@ class _MySimulationBetsScreenState
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('我的模拟投注')),
-      body: RefreshIndicator(
-        onRefresh: () => _load(reset: true),
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(12),
-          children: [
-            if (_stats != null) _StatsCard(stats: _stats!),
-            const SizedBox(height: 12),
-            _buildFilters(),
-            const SizedBox(height: 8),
-            if (_error != null)
-              _ErrorPane(error: _error!, onRetry: () => _load(reset: true)),
-            if (_bets.isEmpty && !_loading && _error == null)
-              _EmptyPane(onGo: () => context.go('/matches')),
-            ...[
-              for (final group in _groupBets(_bets))
-                _BetGroup(group: group, onVoid: _voidBet),
-            ],
-            if (_loading) const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-            if (!_hasMore && _bets.isNotEmpty)
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Center(
-                  child: Text('没有更多了',
-                      style: TextStyle(color: AppColors.textMuted)),
-                ),
-              ),
+    final Widget body = RefreshIndicator(
+      onRefresh: () => _load(reset: true),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(12),
+        children: [
+          if (_stats != null) _StatsCard(stats: _stats!),
+          const SizedBox(height: 12),
+          _buildFilters(),
+          const SizedBox(height: 8),
+          if (_error != null)
+            _ErrorPane(error: _error!, onRetry: () => _load(reset: true)),
+          if (_bets.isEmpty && !_loading && _error == null)
+            _EmptyPane(onGo: () => context.go('/matches')),
+          ...[
+            for (final group in _groupBets(_bets))
+              _BetGroup(group: group, onVoid: _voidBet),
           ],
-        ),
+          if (_loading) const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          if (!_hasMore && _bets.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Center(
+                child: Text('没有更多了',
+                    style: TextStyle(color: AppColors.textMuted)),
+              ),
+            ),
+        ],
       ),
+    );
+
+    return Scaffold(
+      appBar: widget.embedInTab
+          ? null
+          : AppBar(title: const Text('我的模拟投注')),
       floatingActionButton: auth.canManageModel && _bets.isNotEmpty
           ? FloatingActionButton.extended(
               onPressed: () => _load(reset: true),
@@ -145,6 +151,7 @@ class _MySimulationBetsScreenState
               label: const Text('刷新'),
             )
           : null,
+      body: body,
     );
   }
 

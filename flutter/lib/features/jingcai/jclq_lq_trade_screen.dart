@@ -139,7 +139,10 @@ final jclqListProvider =
 );
 
 class JclqLqTradeScreen extends ConsumerStatefulWidget {
-  const JclqLqTradeScreen({super.key});
+  const JclqLqTradeScreen({super.key, this.embedInTab = false});
+
+  /// true 时作为底部 Tab 嵌入：不包 Scaffold，AppBar 动作移入页内头部。
+  final bool embedInTab;
 
   @override
   ConsumerState<JclqLqTradeScreen> createState() => _JclqLqTradeScreenState();
@@ -306,130 +309,214 @@ class _JclqLqTradeScreenState extends ConsumerState<JclqLqTradeScreen> {
     final auth = ref.watch(authProvider);
     final filter = ref.watch(jclqFilterProvider);
     final asyncList = ref.watch(jclqListProvider);
+    final actions = _appBarActions(auth);
+
+    if (widget.embedInTab) {
+      return _embedBody(
+        actions: _embedActions(auth),
+        child: _content(
+          auth: auth,
+          filter: filter,
+          asyncList: asyncList,
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('体育竞彩篮球'),
-        actions: [
-          IconButton(
-            tooltip: '历史回补',
-            onPressed: _busy ? null : _history,
-            icon: const Icon(Icons.history),
-          ),
-          IconButton(
-            tooltip: '汇总报表',
-            onPressed: _busy ? null : _openSummary,
-            icon: const Icon(Icons.summarize),
-          ),
-          IconButton(
-            tooltip: 'SP异动',
-            onPressed: _busy ? null : _openSpChanges,
-            icon: const Icon(Icons.show_chart),
-          ),
-          if (auth.canJingcaiLq)
-            IconButton(
-              tooltip: '立即刷新',
-              onPressed: _busy ? null : _refresh,
-              icon: const Icon(Icons.refresh),
-            ),
-        ],
+        actions: actions,
       ),
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: !auth.canJingcaiLq
-                ? AsyncStatePane.empty(
-                    message:
-                        '当前账号无体育竞彩篮球分析权限。请联系管理员开通 match:jingcai_lq 等相关权限。',
-                    action: TextButton.icon(
-                      onPressed: () => context.push('/about'),
-                      icon: const Icon(Icons.info_outline, size: 18),
-                      label: const Text('查看关于与权限说明'),
+      body: _content(auth: auth, filter: filter, asyncList: asyncList),
+    );
+  }
+
+  List<Widget> _appBarActions(AuthState auth) {
+    return [
+      IconButton(
+        tooltip: '历史回补',
+        onPressed: _busy ? null : _history,
+        icon: const Icon(Icons.history),
+      ),
+      IconButton(
+        tooltip: '汇总报表',
+        onPressed: _busy ? null : _openSummary,
+        icon: const Icon(Icons.summarize),
+      ),
+      IconButton(
+        tooltip: 'SP异动',
+        onPressed: _busy ? null : _openSpChanges,
+        icon: const Icon(Icons.show_chart),
+      ),
+      if (auth.canJingcaiLq)
+        IconButton(
+          tooltip: '立即刷新',
+          onPressed: _busy ? null : _refresh,
+          icon: const Icon(Icons.refresh),
+        ),
+    ];
+  }
+
+  Widget _embedBody({required List<Widget> actions, required Widget child}) {
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+          child: Row(
+            children: [
+              const Text(
+                '体育竞彩篮球',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              const Spacer(),
+              ...actions,
+            ],
+          ),
+        ),
+        Expanded(child: child),
+      ],
+    );
+  }
+
+  /// 嵌入模式下的紧凑动作按钮（替代 AppBar 图标，保持功能可达）。
+  List<Widget> _embedActions(AuthState auth) {
+    IconButton compact({
+      String? tooltip,
+      VoidCallback? onPressed,
+      required Widget icon,
+    }) =>
+        IconButton(
+          tooltip: tooltip,
+          onPressed: onPressed,
+          icon: icon,
+          iconSize: 20,
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.all(6),
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        );
+    return [
+      compact(
+        tooltip: '历史回补',
+        onPressed: _busy ? null : _history,
+        icon: const Icon(Icons.history),
+      ),
+      compact(
+        tooltip: '汇总报表',
+        onPressed: _busy ? null : _openSummary,
+        icon: const Icon(Icons.summarize),
+      ),
+      compact(
+        tooltip: 'SP异动',
+        onPressed: _busy ? null : _openSpChanges,
+        icon: const Icon(Icons.show_chart),
+      ),
+      if (auth.canJingcaiLq)
+        compact(
+          tooltip: '立即刷新',
+          onPressed: _busy ? null : _refresh,
+          icon: const Icon(Icons.refresh),
+        ),
+    ];
+  }
+
+  Widget _content({
+    required AuthState auth,
+    required JclqFilter filter,
+    required AsyncValue<JclqMatchListPage> asyncList,
+  }) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: !auth.canJingcaiLq
+              ? AsyncStatePane.empty(
+                  message:
+                      '当前账号无体育竞彩篮球分析权限。请联系管理员开通 match:jingcai_lq 等相关权限。',
+                  action: TextButton.icon(
+                    onPressed: () => context.push('/about'),
+                    icon: const Icon(Icons.info_outline, size: 18),
+                    label: const Text('查看关于与权限说明'),
+                  ),
+                )
+              : Column(
+                  children: [
+                    // 免责声明
+                    const _DisclaimerBar(),
+                    // 玩法 tab
+                    _PlayTabs(
+                      current: filter.play,
+                      onSelect: _switchPlay,
                     ),
-                  )
-                : Column(
-                    children: [
-                      // 免责声明
-                      const _DisclaimerBar(),
-                      // 玩法 tab
-                      _PlayTabs(
-                        current: filter.play,
-                        onSelect: _switchPlay,
-                      ),
-                      // 筛选栏
-                      _FilterBar(
-                        filter: filter,
-                        leagueCtrl: _leagueCtrl,
-                        onDate: (d) {
-                          ref.read(jclqFilterProvider.notifier).setDate(d);
-                          ref.read(jclqListProvider.notifier).refresh();
-                        },
-                        onLeague: () {
-                          ref
-                              .read(jclqFilterProvider.notifier)
-                              .setLeague(_leagueCtrl.text);
-                          ref.read(jclqListProvider.notifier).refresh();
-                        },
-                      ),
-                      Expanded(
-                        child: asyncList.when(
-                          loading: () => const SkeletonList(count: 6),
-                          error: (e, _) {
-                            if (e is ApiException && e.isForbidden) {
-                              return AsyncStatePane.error(
-                                error: ApiException(
-                                  '无权查看体育竞彩篮球数据',
-                                  statusCode: 403,
-                                ),
-                                onRetry: () => ref
-                                    .read(jclqListProvider.notifier)
-                                    .refresh(),
-                              );
-                            }
+                    // 筛选栏
+                    _FilterBar(
+                      filter: filter,
+                      leagueCtrl: _leagueCtrl,
+                      onDate: (d) {
+                        ref.read(jclqFilterProvider.notifier).setDate(d);
+                        ref.read(jclqListProvider.notifier).refresh();
+                      },
+                      onLeague: () {
+                        ref
+                            .read(jclqFilterProvider.notifier)
+                            .setLeague(_leagueCtrl.text);
+                        ref.read(jclqListProvider.notifier).refresh();
+                      },
+                    ),
+                    Expanded(
+                      child: asyncList.when(
+                        loading: () => const SkeletonList(count: 6),
+                        error: (e, _) {
+                          if (e is ApiException && e.isForbidden) {
                             return AsyncStatePane.error(
-                              error: e,
+                              error: ApiException(
+                                '无权查看体育竞彩篮球数据',
+                                statusCode: 403,
+                              ),
                               onRetry: () => ref
                                   .read(jclqListProvider.notifier)
                                   .refresh(),
                             );
-                          },
-                          data: (page) {
-                            if (page.matches.isEmpty) {
-                              return AsyncStatePane.empty(
-                                message: '暂无竞篮数据',
-                                onRetry: () => ref
-                                    .read(jclqListProvider.notifier)
-                                    .refresh(),
-                              );
-                            }
-                            return RefreshIndicator(
-                              onRefresh: () => ref
+                          }
+                          return AsyncStatePane.error(
+                            error: e,
+                            onRetry: () =>
+                                ref.read(jclqListProvider.notifier).refresh(),
+                          );
+                        },
+                        data: (page) {
+                          if (page.matches.isEmpty) {
+                            return AsyncStatePane.empty(
+                              message: '暂无竞篮数据',
+                              onRetry: () => ref
                                   .read(jclqListProvider.notifier)
                                   .refresh(),
-                              child: ListView.separated(
-                                padding:
-                                    const EdgeInsets.fromLTRB(12, 8, 12, 16),
-                                itemCount: page.matches.length + 1,
-                                separatorBuilder: (_, index) =>
-                                    const SizedBox(height: 10),
-                                itemBuilder: (context, index) {
-                                  if (index == 0) {
-                                    final playLabel = kJclqPlayTabs
-                                        .firstWhere(
-                                          (t) => t.key == filter.play,
-                                          orElse: () =>
-                                              kJclqPlayTabs.first,
-                                        )
-                                        .label;
-                                    return Text(
-                                      '共 ${page.matches.length} 场 · '
-                                      '$playLabel · 仅供分析',
-                                      style: const TextStyle(
-                                        color: AppColors.textMuted,
-                                        fontSize: 12,
-                                      ),
-                                    );
-                                  }
+                            );
+                          }
+                          return RefreshIndicator(
+                            onRefresh: () => ref
+                                .read(jclqListProvider.notifier)
+                                .refresh(),
+                            child: ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                              itemCount: page.matches.length + 1,
+                              separatorBuilder: (_, index) =>
+                                  const SizedBox(height: 10),
+                              itemBuilder: (context, index) {
+                                if (index == 0) {
+                                  final playLabel = kJclqPlayTabs
+                                      .firstWhere(
+                                        (t) => t.key == filter.play,
+                                        orElse: () => kJclqPlayTabs.first,
+                                      )
+                                      .label;
+                                  return Text(
+                                    '共 ${page.matches.length} 场 · '
+                                    '$playLabel · 仅供分析',
+                                    style: const TextStyle(
+                                      color: AppColors.textMuted,
+                                      fontSize: 12,
+                                    ),
+                                  );
+                                }
                                   final m = page.matches[index - 1];
                                   return _JclqCard(
                                     match: m,
@@ -450,7 +537,6 @@ class _JclqLqTradeScreenState extends ConsumerState<JclqLqTradeScreen> {
           // SP 异动弹窗
           ..._spSheet(context),
         ],
-      ),
     );
   }
 

@@ -30,6 +30,7 @@ import 'features/predictions/prediction_list_screen.dart';
 import 'features/score/score_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/shell/main_shell.dart';
+import 'features/shell/sport_tab_screens.dart';
 import 'features/team_detail/team_detail_screen.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
@@ -95,6 +96,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/releases',
         parentNavigatorKey: _rootKey,
         builder: (context, state) => const ReleaseHistoryScreen(),
+      ),
+      // 社区/开奖：原底部 Tab 降级为 push 路由（入口在「我的」页）
+      GoRoute(
+        path: '/community',
+        parentNavigatorKey: _rootKey,
+        builder: (context, state) => const CommunityScreen(),
+      ),
+      GoRoute(
+        path: '/lottery',
+        parentNavigatorKey: _rootKey,
+        builder: (context, state) => const LotteryScreen(),
       ),
       GoRoute(
         path: '/bets',
@@ -253,16 +265,16 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/community',
-                builder: (context, state) => const CommunityScreen(),
+                path: '/predict-tab',
+                builder: (context, state) => const PredictTabScreen(),
               ),
             ],
           ),
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/lottery',
-                builder: (context, state) => const LotteryScreen(),
+                path: '/sim-tab',
+                builder: (context, state) => const SimTabScreen(),
               ),
             ],
           ),

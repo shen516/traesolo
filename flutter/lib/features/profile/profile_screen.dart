@@ -108,6 +108,20 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
+                  leading: const Icon(Icons.forum_outlined, color: AppColors.blue),
+                  title: const Text('社区'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/community'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.emoji_events_outlined, color: AppColors.blue),
+                  title: const Text('开奖'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/lottery'),
+                ),
+                const Divider(height: 1),
+                ListTile(
                   leading: const Icon(Icons.settings_outlined, color: AppColors.blue),
                   title: const Text('设置'),
                   subtitle: const Text(

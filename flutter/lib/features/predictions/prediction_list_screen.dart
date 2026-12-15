@@ -12,7 +12,10 @@ import '../../data/models/match.dart';
 /// （三路概率 / 主比分 / 总进球 / 倾向 / 信心），无需新增后端接口。
 /// 仅展示已产出模型预测的场次；半全场摘要后端暂未提供，标注为「详见比赛详情」。
 class PredictionListScreen extends ConsumerStatefulWidget {
-  const PredictionListScreen({super.key});
+  const PredictionListScreen({super.key, this.embedInTab = false});
+
+  /// true 时作为底部 Tab 嵌入：不显示 AppBar，标题由足篮切换容器提供。
+  final bool embedInTab;
 
   @override
   ConsumerState<PredictionListScreen> createState() =>
@@ -91,29 +94,34 @@ class _PredictionListScreenState extends ConsumerState<PredictionListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final Widget body = RefreshIndicator(
+      onRefresh: () => _load(reset: true),
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(child: _buildHeader()),
+          ..._buildBody(),
+        ],
+      ),
+    );
+
     return Theme(
       data: buildLightPageTheme(),
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('赛事预测'),
-          actions: [
-            TextButton(
-              onPressed: () => context.push('/jingcai-lq-prediction'),
-              child: const Text('竞篮 ›'),
+      child: widget.embedInTab
+          // 底部 Tab 嵌入：无 AppBar，标题由足篮切换容器提供
+          ? Scaffold(body: body)
+          : Scaffold(
+              appBar: AppBar(
+                title: const Text('赛事预测'),
+                actions: [
+                  TextButton(
+                    onPressed: () => context.push('/jingcai-lq-prediction'),
+                    child: const Text('竞篮 ›'),
+                  ),
+                ],
+              ),
+              body: body,
             ),
-          ],
-        ),
-        body: RefreshIndicator(
-          onRefresh: () => _load(reset: true),
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverToBoxAdapter(child: _buildHeader()),
-              ..._buildBody(),
-            ],
-          ),
-        ),
-      ),
     );
   }
 

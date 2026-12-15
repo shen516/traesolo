@@ -117,7 +117,10 @@ final _predDatesProvider = FutureProvider.autoDispose<List<String>>((ref) {
 });
 
 class JclqLqPredictionScreen extends ConsumerStatefulWidget {
-  const JclqLqPredictionScreen({super.key});
+  const JclqLqPredictionScreen({super.key, this.embedInTab = false});
+
+  /// true 时作为底部 Tab 嵌入：不包 Scaffold，AppBar 动作移入页内头部。
+  final bool embedInTab;
 
   @override
   ConsumerState<JclqLqPredictionScreen> createState() =>
@@ -138,40 +141,9 @@ class _JclqLqPredictionScreenState
     final asyncList = ref.watch(_predListProvider);
     final datesAsync = ref.watch(_predDatesProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('体育竞彩篮球预测'),
-        actions: [
-          IconButton(
-            tooltip: '汇总报表',
-            onPressed: _openSummary,
-            icon: _summaryLoading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.summarize),
-          ),
-          IconButton(
-            tooltip: '命中率回测',
-            onPressed: _openHistory,
-            icon: _historyLoading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.query_stats),
-          ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: () => ref.read(_predListProvider.notifier).refresh(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: !auth.canJingcaiLq
+    final actions = _appBarActions();
+
+    final Widget body = !auth.canJingcaiLq
           ? AsyncStatePane.empty(
               message:
                   '当前账号无体育竞彩篮球分析权限。请联系管理员开通 match:jingcai_lq 等相关权限。',
@@ -257,8 +229,115 @@ class _JclqLqPredictionScreenState
                   ),
                 ),
               ],
+            );
+
+    if (widget.embedInTab) {
+      return Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+            child: Row(
+              children: [
+                const Text(
+                  '体育竞彩篮球预测',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                const Spacer(),
+                ..._embedActions(),
+              ],
             ),
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('体育竞彩篮球预测'),
+        actions: actions,
+      ),
+      body: body,
     );
+  }
+
+  List<Widget> _appBarActions() {
+    return [
+      IconButton(
+        tooltip: '汇总报表',
+        onPressed: _openSummary,
+        icon: _summaryLoading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.summarize),
+      ),
+      IconButton(
+        tooltip: '命中率回测',
+        onPressed: _openHistory,
+        icon: _historyLoading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.query_stats),
+      ),
+      IconButton(
+        tooltip: '刷新',
+        onPressed: () => ref.read(_predListProvider.notifier).refresh(),
+        icon: const Icon(Icons.refresh),
+      ),
+    ];
+  }
+
+  /// 嵌入模式下的紧凑动作按钮（替代 AppBar 图标，保持功能可达）。
+  List<Widget> _embedActions() {
+    IconButton compact({
+      String? tooltip,
+      VoidCallback? onPressed,
+      required Widget icon,
+    }) =>
+        IconButton(
+          tooltip: tooltip,
+          onPressed: onPressed,
+          icon: icon,
+          iconSize: 20,
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.all(6),
+          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        );
+    return [
+      compact(
+        tooltip: '汇总报表',
+        onPressed: _openSummary,
+        icon: _summaryLoading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.summarize),
+      ),
+      compact(
+        tooltip: '命中率回测',
+        onPressed: _openHistory,
+        icon: _historyLoading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.query_stats),
+      ),
+      compact(
+        tooltip: '刷新',
+        onPressed: () => ref.read(_predListProvider.notifier).refresh(),
+        icon: const Icon(Icons.refresh),
+      ),
+    ];
   }
 
   void _switchPlay(String key) async {
