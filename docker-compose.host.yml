@@ -23,8 +23,11 @@
 #      docker compose -f docker-compose.host.yml --env-file .env up -d --build --force-recreate model-api rq-worker
 # C) 仅改 .env：
 #      docker compose -f docker-compose.host.yml --env-file .env up -d --force-recreate model-api rq-worker
-# D) 前端：
-#      cd frontend && npm ci && npm run build && sudo nginx -t && sudo systemctl reload nginx
+# D) 前端（Docker 版，占用宿主机 5173；首次启用需先停宿主机 Nginx 5173 站点释放端口）：
+#      git pull
+#      sudo rm /etc/nginx/sites-enabled/traesolo && sudo nginx -t && sudo systemctl reload nginx
+#      docker compose -f docker-compose.host.yml --env-file .env up -d --build frontend
+#    （备选：仍走宿主机 Nginx 托管 dist —— cd frontend && npm ci && npm run build && sudo systemctl reload nginx）
 #
 # 验收：
 #   docker ps
@@ -81,4 +84,13 @@ services:
       - ./backend:/app
       - /app/.venv
       - /app/venv
+    restart: always
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NGINX_CONF: nginx.host-docker.conf
+    container_name: football-frontend
+    network_mode: host
     restart: always
